@@ -2,6 +2,8 @@
 
 2026 年 12 月 24 日至 27 日的關西四日團員行程。此版以提供的 V1.6 原始 HTML 為基礎，移除私人住宿與集合細節。
 
+正式網站：https://kansai-quest-2026.onrender.com/
+
 ## 本機預覽
 
 在專案根目錄執行 `python3 -m http.server 3000`，開啟 `http://localhost:3000/`。網站由單一 `index.html` 提供，不需安裝套件或編譯。
