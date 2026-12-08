@@ -12,11 +12,14 @@ const demoRoutes = {
 const command = /^#景點推薦(?=\s|$)\s*/u;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const maxImageBytes = 5 * 1024 * 1024;
+const travelSiteText = '關西冒險者手札｜四日行程、交通與景點\nhttps://kansai-quest-2026.onrender.com/';
+const travelSiteCommand = /^#?(?:旅遊網站|開啟旅遊網站|行程網站)[？?]?$/u;
 const helpText = [
   '我是關西冒險者手札，幫大家收集旅遊景點。',
   '🔗 推薦連結：用 LINE 的 @ 選我，在同一則訊息貼網址，可順手加上店名。',
   '🖼️ 推薦圖片：用「回覆」引用原圖，再 @我。知道店名的話也可以一起寫。',
   '我會回覆有沒有收到、辨識到哪個景點，或還缺什麼資訊。投稿先留在私人收件清單，由主揪確認後才更新旅遊網站。',
+  '🌐 查看四日行程：在群組傳 #旅遊網站，就會收到正式網站連結。',
   '之後在群組傳 #使用方式，就能再看這份說明。',
 ].join('\n\n');
 const helpCommand = /^(?:#(?:使用方式|怎麼用)|使用方式|怎麼用|如何使用)[？?]?$/u;
@@ -132,11 +135,13 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         if (!boundGroup) continue;
         const text = submissionText(msg);
         const input = msg.text.trim();
-        const helpRequested = input.startsWith('#') ? helpCommand.test(input) : text !== null && helpCommand.test(text);
-        if (!helpRequested && text === null) continue;
+        const requestedCommand = input.startsWith('#') ? input : text ?? '';
+        const commandReply = helpCommand.test(requestedCommand) ? helpText
+          : travelSiteCommand.test(requestedCommand) ? travelSiteText : null;
+        if (commandReply === null && text === null) continue;
         if (!allowGroupAction(event.source.userId)) continue;
-        if (helpRequested) {
-          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, helpText, request);
+        if (commandReply !== null) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, commandReply, request);
           continue;
         }
 
