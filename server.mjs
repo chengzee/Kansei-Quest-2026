@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { cardText, resolvePlace } from './places.mjs';
 import { readImageText } from './ocr.mjs';
 import { lookupOfficialHours } from './official-hours.mjs';
+import { answerTrip, travelSite } from './trip-answers.mjs';
 
 const demoRoutes = {
   '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
@@ -15,17 +16,20 @@ const recommendationCommand = /^#景點推薦(?=\s|$)\s*/u;
 const lookupCommand = /^#查景點(?=\s|$)\s*/u;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const maxImageBytes = 5 * 1024 * 1024;
-const travelSiteText = '關西冒險者手札｜四日行程、交通與景點\nhttps://kansai-quest-2026.onrender.com/';
+const travelSiteText = '關西冒險者手札｜四日行程、交通與景點\n' + travelSite;
 const travelSiteCommand = /^#?(?:手札|網站|旅遊網站|開啟旅遊網站|行程網站)[？?]?$/u;
 const helpText = [
   '我是 CZ旅遊小精靈，大家可以用下面的方式查行程和分享景點。',
   '🌐 開啟四日行程\n傳：#手札 或 #網站',
+  '🗓️ 問行程或交通\n用 LINE 的 @ 選我，再問「12/25 去哪？」、「勝尾寺怎麼去？」或「回程幾點到機場？」。',
   '🔎 查景點或區域\n傳：#查景點 勝尾寺，或 #查景點 梅田\n也可以用 LINE 的 @ 選我，再問「勝尾寺幾點開？」或在同一則訊息貼上連結。查詢只回覆資訊，不加入清單。',
   '🖼️ 問照片裡是哪裡\n長按原圖 → 回覆 → 用 LINE 的 @ 選我，再寫「這是哪裡？」有店名或城市線索也可以一起寫。',
   '📌 直接加入景點清單\n傳：#景點推薦 勝尾寺 https://katsuo-ji-temple.or.jp/\n推薦圖片時，回覆原圖並傳：#景點推薦\n團員的推薦會直接收錄，資料不全時標示待補。',
   '想再看一次，單獨傳 # 或傳 #使用方式',
 ].join('\n\n');
-const helpCommand = /^(?:[#＃]|#(?:使用方式|怎麼用)|使用方式|怎麼用|如何使用)[？?]?$/u;
+const helpCommand = /^(?:#|#?(?:請問|想問|可以告訴我)?(?:使用方式|使用方法|怎麼使用|怎麼用|如何使用|功能(?:清單|有哪些)?|有哪些功能|有什麼功能|可以做什麼|指令(?:有哪些)?|有哪些指令|幫助|help|menu)(?:嗎|呢|啊|呀|是什麼)?)$/iu;
+const cleanInput = (value) => value.normalize('NFKC').replace(/\p{Cf}/gu, '').trim();
+const commandKey = (value) => cleanInput(value).replace(/[\s!?。！？，,：:、]+/gu, '');
 
 async function readLimited(stream, limit) {
   const chunks = [];
@@ -57,10 +61,10 @@ function parsePlaceRequest(msg) {
   const mentions = (msg.mention?.mentionees ?? [])
     .filter((mention) => mention.isSelf === true && Number.isSafeInteger(mention.index) && Number.isSafeInteger(mention.length))
     .sort((a, b) => b.index - a.index);
-  const text = mentions.reduce(
+  const text = cleanInput(mentions.reduce(
     (body, mention) => body.slice(0, mention.index) + body.slice(mention.index + mention.length),
     msg.text
-  ).trim();
+  ));
   if (recommendationCommand.test(text)) return { text: text.replace(recommendationCommand, ''), save: true };
   if (lookupCommand.test(text)) return { text: text.replace(lookupCommand, ''), save: false };
   return mentions.length ? { text, save: false } : null;
@@ -71,34 +75,39 @@ function placeReply({ place, candidates = [] }) {
   if (candidates.length) {
     return '找到多個景點：' + candidates.join('、') + '。請再 @我並告訴我想查哪一個。';
   }
-  return '目前還無法確認景點。請再 @我，補上店名、分店或含有店名的地圖連結。';
+  return '目前的手札資料沒有找到這個地點。如果是這趟要去的地方，可以補地名、所在區域或地圖連結。我也可以查四日行程、機場時間和勝尾寺交通。';
 }
 
-function placeCard(place, note = '') {
-  const fields = [note, place.description, '地點｜' + place.address, '開放資訊｜' + place.hours]
-    .filter(Boolean);
-  const button = (label, uri) => ({ type: 'button', height: 'sm', action: { type: 'uri', label, uri } });
+function infoCard({ title, lines, actions }) {
   return {
     type: 'flex',
-    altText: [place.name, note, place.hours].filter(Boolean).join('｜').slice(0, 350),
+    altText: [title, ...lines].join('｜').slice(0, 350),
     contents: {
       type: 'bubble',
       body: {
         type: 'box', layout: 'vertical', spacing: 'md',
         contents: [
-          { type: 'text', text: place.name, weight: 'bold', size: 'lg', wrap: true },
-          ...fields.map((text) => ({ type: 'text', text, wrap: true, size: 'sm', color: '#243E36' })),
+          { type: 'text', text: title, weight: 'bold', size: 'lg', wrap: true },
+          ...lines.map((text) => ({ type: 'text', text, wrap: true, size: 'sm', color: '#243E36' })),
         ],
       },
       footer: {
         type: 'box', layout: 'vertical', spacing: 'sm',
-        contents: [
-          button(place.navigationLabel || 'Google Maps 導航', place.navigation),
-          button(place.sourceLabel || '官方資訊', place.source),
-        ],
+        contents: actions.map(({ label, uri }) => ({ type: 'button', height: 'sm', action: { type: 'uri', label, uri } })),
       },
     },
   };
+}
+
+function placeCard(place, note = '') {
+  return infoCard({
+    title: place.name,
+    lines: [note, place.description, '地點｜' + place.address, '開放資訊｜' + place.hours].filter(Boolean),
+    actions: [
+      { label: place.navigationLabel || 'Google Maps 導航', uri: place.navigation },
+      { label: place.sourceLabel || '官方資訊', uri: place.source },
+    ],
+  });
 }
 
 async function replyToLine(token, replyToken, content, request) {
@@ -174,9 +183,10 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         }
         if (!boundGroup) continue;
         const placeRequest = parsePlaceRequest(msg);
-        const input = msg.text.trim();
-        const requestedCommand = input.startsWith('#') || input === '＃' ? input : placeRequest?.text ?? '';
-        const commandReply = helpCommand.test(requestedCommand) ? helpText
+        const input = cleanInput(msg.text);
+        const requestedCommand = commandKey(input.startsWith('#') ? input : placeRequest?.text ?? '');
+        const bareMention = placeRequest && !placeRequest.save && !placeRequest.text && !msg.quotedMessageId;
+        const commandReply = bareMention || helpCommand.test(requestedCommand) ? helpText
           : travelSiteCommand.test(requestedCommand) ? travelSiteText : null;
         if (commandReply === null && !placeRequest) continue;
         if (!allowGroupAction(event.source.userId)) continue;
@@ -186,6 +196,13 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         }
 
         const { text, save } = placeRequest;
+        if (!save && !msg.quotedMessageId) {
+          const answer = answerTrip(text);
+          if (answer) {
+            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof answer === 'string' ? answer : infoCard(answer), request);
+            continue;
+          }
+        }
         let image = null;
         let imageText = '';
         if (msg.quotedMessageId && LINE_ACCESS_TOKEN) {
