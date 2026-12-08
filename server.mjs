@@ -5,6 +5,7 @@ import { cardText, resolvePlace } from './places.mjs';
 import { readImageText } from './ocr.mjs';
 import { lookupOfficialHours } from './official-hours.mjs';
 import { answerTrip, travelSite } from './trip-answers.mjs';
+import { answerSharedPost } from './shared-posts.mjs';
 
 const demoRoutes = {
   '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
@@ -23,6 +24,7 @@ const helpText = [
   '🌐 開啟四日行程\n傳：#手札 或 #網站',
   '🗓️ 問行程或交通\n用 LINE 的 @ 選我，再問「12/25 去哪？」、「勝尾寺怎麼去？」或「回程幾點到機場？」。',
   '🔎 查景點或區域\n傳：#查景點 勝尾寺，或 #查景點 梅田\n也可以用 LINE 的 @ 選我，再問「勝尾寺幾點開？」或在同一則訊息貼上連結。查詢只回覆資訊，不加入清單。',
+  '🔗 問 Threads 貼文\n在同一則訊息貼連結，用 LINE 的 @ 選我，再問「這是什麼？」。看不到的貼文或留言可以另外貼文字。',
   '🖼️ 問照片裡是哪裡\n長按原圖 → 回覆 → 用 LINE 的 @ 選我，再寫「這是哪裡？」有店名或城市線索也可以一起寫。',
   '📌 直接加入景點清單\n傳：#景點推薦 勝尾寺 https://katsuo-ji-temple.or.jp/\n推薦圖片時，回覆原圖並傳：#景點推薦\n團員的推薦會直接收錄，資料不全時標示待補。',
   '想再看一次，單獨傳 # 或傳 #使用方式',
@@ -197,7 +199,7 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
 
         const { text, save } = placeRequest;
         if (!save && !msg.quotedMessageId) {
-          const answer = answerTrip(text);
+          const answer = await answerSharedPost(text, request) ?? answerTrip(text);
           if (answer) {
             await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof answer === 'string' ? answer : infoCard(answer), request);
             continue;
