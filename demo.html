@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>景點投稿 Demo｜關西冒險者手札</title>
+<style>
+:root{color-scheme:light;--paper:#f8f4e9;--ink:#20372e;--gold:#795b29;--line:#c8bb9d}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.65 system-ui,sans-serif}
+header{background:#17372c;color:var(--paper);padding:2.6rem max(1rem,calc((100vw - 44rem)/2))}
+h1,h2,h3{font-family:Georgia,"Noto Serif TC",serif;line-height:1.2;margin:.3rem 0 .9rem}header p{margin:0}
+main{max-width:46rem;margin:auto;padding:1.5rem 1rem}section{padding:1rem 0;border-bottom:1px solid var(--line)}
+label{display:block;font-weight:650}textarea{display:block;width:100%;min-height:5rem;margin:.4rem 0 1rem;background:#fffdf7;color:var(--ink);border:1px solid var(--line);border-radius:.3rem;padding:.6rem;font:inherit}
+button{font:inherit;background:#17372c;color:white;border:1px solid #17372c;border-radius:.3rem;padding:.45rem .7rem;cursor:pointer}button.sample{background:transparent;color:var(--ink)}
+.samples{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}a{color:var(--gold);text-underline-offset:.2em}article{padding:1rem 0;border-top:1px solid var(--line)}dt{font-weight:650}dd{margin:0 0 .55rem}#result{min-height:1.6em}
+</style>
+</head>
+<body>
+<header><p>KANSAI QUEST 2026</p><h1>景點投稿 Demo</h1><p>模擬 LINE 投稿、辨識與主揪核准。這個畫面的按鈕只更新本頁的展示清單。</p></header>
+<main>
+<section aria-labelledby="submit-title">
+<h2 id="submit-title">試送一則投稿</h2>
+<div class="samples">
+<button class="sample" type="button" data-example="link">勝尾寺連結</button>
+<button class="sample" type="button" data-example="image">清水寺截圖範例</button>
+<button class="sample" type="button" data-example="multiple">同一張圖有兩個景點</button>
+</div>
+<form id="submission">
+<label for="submission-text">景點名稱或網址</label>
+<textarea id="submission-text" maxlength="3000"></textarea>
+<label for="image-text">圖片辨識文字（模擬輸入）</label>
+<textarea id="image-text" maxlength="3000"></textarea>
+<button type="submit">模擬投稿</button>
+</form>
+</section>
+<section aria-labelledby="review-title">
+<h2 id="review-title">機器人回覆與候選資料</h2>
+<p id="result" role="status"></p>
+<div id="candidate"></div>
+</section>
+<section aria-labelledby="list-title">
+<h2 id="list-title">HTML 景點清單</h2>
+<p id="list-status" role="status">核准後，景點會出現在這裡。</p>
+<div id="approved"></div>
+</section>
+</main>
+<script type="module">
+import {resolvePlace} from '/demo/places.mjs';
+
+const text = document.querySelector('#submission-text');
+const imageText = document.querySelector('#image-text');
+const candidate = document.querySelector('#candidate');
+const result = document.querySelector('#result');
+const approved = document.querySelector('#approved');
+const listStatus = document.querySelector('#list-status');
+const approvedIds = new Set();
+const samples = {
+  link: ['https://katsuo-ji-temple.or.jp/', ''],
+  image: ['', '京都東山　清水寺　境内案内'],
+  multiple: ['', '京都散策：清水寺、大阪：勝尾寺'],
+};
+
+function element(tag, textContent) {
+  const node = document.createElement(tag);
+  node.textContent = textContent;
+  return node;
+}
+
+function placeCard(place) {
+  const card = element('article', '');
+  card.append(element('h3', place.name));
+  const data = element('dl', '');
+  for (const [label, value] of Object.entries({
+    地點: place.address, 簡介: place.description, 營業時間: place.hours,
+  })) data.append(element('dt', label), element('dd', value));
+  card.append(data);
+  const nav = element('a', 'Google Maps 導航');
+  nav.href = place.navigation;
+  const source = element('a', '官方來源');
+  source.href = place.source;
+  card.append(nav, ' · ', source);
+  return card;
+}
+
+for (const button of document.querySelectorAll('[data-example]')) {
+  button.addEventListener('click', () => {
+    [text.value, imageText.value] = samples[button.dataset.example];
+  });
+}
+
+document.querySelector('#submission').addEventListener('submit', (event) => {
+  event.preventDefault();
+  candidate.replaceChildren();
+  const {place, candidates = []} = resolvePlace({text: text.value, imageText: imageText.value});
+  if (!place) {
+    result.textContent = candidates.length
+      ? '找到多個景點，請確認要收錄哪一個。'
+      : '目前無法確認景點，請補店名、分店或 Google Maps 連結。';
+    for (const name of candidates) {
+      const choice = element('button', name);
+      choice.addEventListener('click', () => {
+        text.value = name;
+        imageText.value = '';
+        document.querySelector('#submission').requestSubmit();
+      });
+      candidate.append(choice, ' ');
+    }
+    return;
+  }
+  result.textContent = '已辨識 ' + place.name + '，等待主揪核准。';
+  const card = placeCard(place);
+  const approve = element('button', '核准並加入展示清單');
+  approve.disabled = approvedIds.has(place.id);
+  approve.addEventListener('click', () => {
+    approvedIds.add(place.id);
+    approved.append(placeCard(place));
+    listStatus.textContent = place.name + ' 已加入展示清單。';
+    approve.disabled = true;
+  });
+  card.append(element('p', ''), approve);
+  candidate.append(card);
+});
+</script>
+</body>
+</html>

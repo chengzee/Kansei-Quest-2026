@@ -1,5 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { cardText, resolvePlace } from './places.mjs';
+import { readImageText } from './ocr.mjs';
+
+const demoRoutes = {
+  '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
+  '/demo/places.mjs': ['text/javascript; charset=utf-8', readFileSync(new URL('./places.mjs', import.meta.url))],
+};
 
 const command = /^#景點推薦(?=\s|$)\s*/u;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -31,7 +39,33 @@ async function loadImage(id, token, request) {
   return { mime, base64: (await readLimited(response.body, maxImageBytes)).toString('base64') };
 }
 
-export function createInbox(config, request = fetch) {
+function submissionText(msg) {
+  const mentions = (msg.mention?.mentionees ?? [])
+    .filter((mention) => mention.isSelf === true && Number.isSafeInteger(mention.index) && Number.isSafeInteger(mention.length))
+    .sort((a, b) => b.index - a.index);
+  if (!mentions.length && !command.test(msg.text)) return null;
+  return mentions.reduce(
+    (text, mention) => text.slice(0, mention.index) + text.slice(mention.index + mention.length),
+    msg.text
+  ).trim().replace(command, '').trim();
+}
+
+async function replyToLine(token, replyToken, text, request) {
+  if (!token || !replyToken) return;
+  try {
+    const response = await request('https://api.line.me/v2/bot/message/reply', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ replyToken, messages: [{ type: 'text', text }] }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) console.warn('LINE reply was not delivered', response.status);
+  } catch {
+    console.warn('LINE reply was not delivered');
+  }
+}
+
+export function createInbox(config, request = fetch, recognize = readImageText) {
   const { LINE_CHANNEL_SECRET, LINE_ACCESS_TOKEN, LINE_GROUP_ID, LINE_SETUP_CODE, INBOX_URL, INBOX_SECRET } = config;
   return createServer(async (req, res) => {
     const reply = (status, body = '') => {
@@ -39,6 +73,11 @@ export function createInbox(config, request = fetch) {
       res.end(body);
     };
     if (req.method === 'GET' && req.url === '/health') return reply(200, 'ok');
+    if (req.method === 'GET' && Object.hasOwn(demoRoutes, req.url)) {
+      const [contentType, data] = demoRoutes[req.url];
+      res.writeHead(200, { 'Content-Type': contentType, 'X-Robots-Tag': 'noindex, nofollow' });
+      return res.end(data);
+    }
     if (req.method !== 'POST' || req.url !== '/line/webhook') return reply(404);
     if (!LINE_CHANNEL_SECRET) return reply(503);
     try {
@@ -58,29 +97,59 @@ export function createInbox(config, request = fetch) {
           console.info('Set LINE_GROUP_ID to:', event.source.groupId);
           continue;
         }
-        if (!command.test(msg.text)) continue;
         if (!LINE_GROUP_ID || event.source.groupId !== LINE_GROUP_ID) continue;
-        if (!INBOX_URL || !INBOX_SECRET) throw new Error('Private inbox is not configured');
+        const text = submissionText(msg);
+        if (text === null) continue;
 
-        const text = msg.text.replace(command, '').trim();
-        const image = msg.quotedMessageId && LINE_ACCESS_TOKEN
-          ? await loadImage(msg.quotedMessageId, LINE_ACCESS_TOKEN, request)
-          : null;
-        if (!text && !image) continue;
+        let image = null;
+        let imageText = '';
+        if (msg.quotedMessageId && LINE_ACCESS_TOKEN) {
+          try {
+            image = await loadImage(msg.quotedMessageId, LINE_ACCESS_TOKEN, request);
+            if (image) imageText = await recognize(image);
+          } catch {
+            console.warn('Quoted image could not be analyzed');
+          }
+        }
+        if (!text && !image) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken,
+            '請把連結貼在 @我的同一則訊息，或引用圖片再 @我。', request);
+          continue;
+        }
 
-        const result = await request(INBOX_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            secret: INBOX_SECRET,
-            id: event.webhookEventId,
-            timestamp: event.timestamp,
-            text,
-            image,
-          }),
-          signal: AbortSignal.timeout(15000),
-        });
-        if (!result.ok || !(await result.json()).ok) throw new Error('Private inbox rejected entry');
+        const { place, candidates = [] } = resolvePlace({ text, imageText });
+        const analysis = place ? cardText(place) : candidates.length
+          ? '待確認：' + candidates.join('、')
+          : '待確認景點名稱或分店';
+        try {
+          if (!INBOX_URL || !INBOX_SECRET) throw new Error('Private inbox is not configured');
+          const result = await request(INBOX_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              secret: INBOX_SECRET,
+              id: event.webhookEventId,
+              timestamp: event.timestamp,
+              text: [text, '【投稿分析】', analysis].filter(Boolean).join('\n'),
+              image,
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!result.ok || !(await result.json()).ok) throw new Error('Private inbox rejected entry');
+        } catch (error) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken,
+            '目前無法儲存這則投稿，請稍後重試。', request);
+          throw error;
+        }
+        const replyText = place ? [
+          '已收到「' + place.name + '」，等待主揪確認。',
+          place.address,
+          place.hours,
+          place.navigation,
+        ].join('\n') : candidates.length
+          ? '找到多個景點：' + candidates.join('、') + '。請再 @我並告訴我想收錄哪一個。'
+          : '投稿已收到，但景點還無法確認。請再 @我，補上店名、分店或含有店名的地圖連結。';
+        await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, replyText, request);
       }
       return reply(200);
     } catch {

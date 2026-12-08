@@ -1,6 +1,17 @@
 {
   "name": "kansai-line-inbox",
   "private": true,
-  "engines": { "node": ">=22" },
-  "scripts": { "start": "node server.mjs" }
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "prestart": "node -e \"require.resolve(\\\"tesseract.js\\\")\" || npm ci --ignore-scripts --no-audit --no-fund"
+  },
+  "dependencies": {
+    "@tesseract.js-data/chi_tra": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/jpn": "1.0.0",
+    "tesseract.js": "7.0.0"
+  }
 }

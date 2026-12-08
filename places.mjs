@@ -1,0 +1,67 @@
+const places = [
+  {
+    id: 'katsuoji', name: '勝尾寺', aliases: ['勝尾寺', 'Katsuo-ji', 'Katsuoji'],
+    address: '大阪府箕面市粟生間谷2914-1',
+    description: '箕面山中的祈福寺院，以勝運達摩與庭園聞名。可在箕面萱野站轉乘往勝尾寺的巴士。',
+    hours: '依平日、週末及活動調整，行前查官網。',
+    source: 'https://katsuo-ji-temple.or.jp/',
+  },
+  {
+    id: 'kiyomizu', name: '清水寺', aliases: ['清水寺', 'Kiyomizu-dera', 'Kiyomizudera'],
+    address: '京都府京都市東山區清水一丁目294',
+    description: '京都東山的寺院，可順路步行到二年坂、三年坂。',
+    hours: '開放時間依日期及活動調整，行前查官網。',
+    source: 'https://www.kiyomizudera.or.jp/',
+  },
+  {
+    id: 'kuro-mon', name: '黑門市場', aliases: ['黑門市場', '黒門市場', 'Kuromon Market'],
+    address: '大阪府大阪市中央區日本橋一至二丁目一帶',
+    description: '日本橋站旁的市場，可安排在道頓堀午餐前後逛小吃和採買。',
+    hours: '各店營業時間不同。',
+    source: 'https://kuromon.com/',
+  },
+  {
+    id: 'namba-yasaka', name: '難波八阪神社', aliases: ['難波八阪神社', '難波八坂神社', 'Namba Yasaka Shrine'],
+    address: '大阪府大阪市浪速區元町2丁目9-19',
+    description: '以獅子殿聞名，可在第一天有空檔時從難波步行前往。',
+    hours: '行前查官網，並預留參拜時間。',
+    source: 'https://nambayasaka.jp/',
+  },
+  {
+    id: 'sky', name: '梅田空中庭園', aliases: ['梅田空中庭園', '梅田スカイビル', 'Umeda Sky Building', 'Kuchu Teien'],
+    address: '大阪府大阪市北區大淀中1丁目1-88',
+    description: '梅田藍天大廈的展望台，可安排在梅田購物後看夕陽或夜景。',
+    hours: '通常 09:30–22:30，最後入場 22:00。特殊營業日查官網。',
+    source: 'https://www.skybldg.co.jp/observatory/information/',
+  },
+  {
+    id: 'rinku', name: '臨空城 Outlet', aliases: ['臨空城 Outlet', 'Rinku Premium Outlets', 'りんくうプレミアム'],
+    address: '大阪府泉佐野市りんくう往来南3-28',
+    description: '臨空城站附近的購物中心，適合回程航班前購物。先確認行李寄放和抵達機場的時間。',
+    hours: '通常 10:00–20:00，個別店鋪與特殊日期查官網。',
+    source: 'https://www.premiumoutlets.co.jp/cht/rinku/',
+  },
+];
+
+const normalize = (value) => value.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu, '');
+const normalizeUrl = (url) => {
+  try { return decodeURIComponent(url.replaceAll('+', ' ')); }
+  catch { return url; }
+};
+
+export function resolvePlace({ text = '', imageText = '' }) {
+  const readable = normalize(normalizeUrl(text) + ' ' + imageText);
+  const candidates = places.filter((place) => place.aliases.some((alias) => readable.includes(normalize(alias)))
+    || (place.source && text.includes(place.source)));
+  if (candidates.length !== 1) return { candidates: candidates.map(({ name }) => name) };
+
+  const { id, name, address, description, hours, source } = candidates[0];
+  const destination = encodeURIComponent(name + ' ' + address);
+  return {
+    place: { id, name, address, description, hours, source, navigation: 'https://www.google.com/maps/dir/?api=1&destination=' + destination },
+  };
+}
+
+export function cardText({ name, address, description, hours, source, navigation }) {
+  return [name, '地點：' + address, '簡介：' + description, '營業時間：' + hours, 'Google 導航：' + navigation, '來源：' + source].join('\n');
+}

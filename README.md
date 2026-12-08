@@ -10,10 +10,16 @@
 
 ## LINE webhook
 
-使用 Node 22 或以上執行 npm start。Render 若採免費 Web Service，可使用 Node Runtime，Build Command 設為 true，Start Command 設為 npm start。免費服務可能休眠。於服務的環境變數存入 LINE_CHANNEL_SECRET、LINE_ACCESS_TOKEN、INBOX_URL 和 INBOX_SECRET。
+使用 Node 22 至 24，先執行 \`npm ci --ignore-scripts\`，再執行 \`npm start\`。Render 免費 Web Service 可用 Node Runtime，Build Command 建議為 \`npm ci --ignore-scripts\`，Start Command 為 \`npm start\`。既有服務若使用 \`true\` 作為建置指令，啟動腳本會補裝必要依賴。免費服務可能休眠。於服務的環境變數存入 LINE_CHANNEL_SECRET、LINE_ACCESS_TOKEN、INBOX_URL 和 INBOX_SECRET。
 
 1. 在 LINE Developers 開啟 Messaging API 頻道，將服務的 /line/webhook HTTPS URL 設為 Webhook URL，驗證後啟用 Webhook。建議開啟 Webhook redelivery。
 2. 啟用允許機器人加入群組，再邀請官方帳號進入旅遊群組。若還不知道群組 ID，先設定一組高強度隨機 LINE_SETUP_CODE，在指定群組傳「#綁定 設定的代碼」，從部署日誌取得 LINE_GROUP_ID。設定 LINE_GROUP_ID 後移除 LINE_SETUP_CODE。程式以群組 ID 限制收件。
-3. 群組中傳「#景點推薦 https://…」測試。若要收錄圖片，請用 LINE 的回覆功能引用該張圖片，再傳「#景點推薦」，可加上景點名稱。圖片支援 JPEG、PNG、WebP、GIF，上限 5 MiB。
+3. 在群組內使用 LINE 的 @ 功能提及機器人，並在同則訊息貼上景點名稱或網址。圖片請先引用原圖再提及機器人。原本的 #景點推薦 仍可使用。圖片支援 JPEG、PNG、WebP、GIF，上限 5 MiB。
 
 Google 試算表與 Drive 資料夾維持私人權限。群組貼文先進私人收件處，公開網站的內容仍由主揪確認後更新。
+
+## 測試版景點分析
+
+只處理指定測試群組中的主動投稿。圖片先在服務內以 OCR 辨識文字，再與內建的關西景點資料比對。辨識結果和原始投稿寫入私人收件表，原圖寫入私人 Drive。LINE 個別回覆辨識結果或需要補充的資料。
+
+瀏覽 /demo 可試用資料辨識、候選選擇與 HTML 景點卡。展示頁只有範例資料，核准只更新當前頁面，不會部署公開網站。對未收錄的景點或分店，請主揪補充資料後再核對。
