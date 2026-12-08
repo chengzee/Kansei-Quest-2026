@@ -14,12 +14,12 @@ const lookupCommand = /^#查景點(?=\s|$)\s*/u;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const maxImageBytes = 5 * 1024 * 1024;
 const travelSiteText = '關西冒險者手札｜四日行程、交通與景點\nhttps://kansai-quest-2026.onrender.com/';
-const travelSiteCommand = /^#?(?:旅遊網站|開啟旅遊網站|行程網站)[？?]?$/u;
+const travelSiteCommand = /^#?(?:手札|網站|旅遊網站|開啟旅遊網站|行程網站)[？?]?$/u;
 const helpText = [
   '我是關西冒險者手札，幫大家查詢與推薦旅遊景點。',
   '🔎 只想查：用 LINE 的 @ 選我，貼上店名或連結。看圖片就先「回覆」引用原圖，再 @我。我只在群組回覆，查詢不寫入投稿表。',
   '📌 想留給主揪：在同一則訊息加上 #景點推薦，再加連結或店名；也可以引用圖片後加上 #景點推薦。這才會存入私人收件清單，由主揪確認是否更新網站。',
-  '🌐 查看四日行程：在群組傳 #旅遊網站，就會收到正式網站連結。',
+  '🌐 查看四日行程：在群組傳 #手札 或 #網站，就會收到正式網站連結。',
   '之後在群組傳 #使用方式，就能再看這份說明。',
 ].join('\n\n');
 const helpCommand = /^(?:#(?:使用方式|怎麼用)|使用方式|怎麼用|如何使用)[？?]?$/u;
