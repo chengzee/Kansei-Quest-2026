@@ -1,7 +1,10 @@
 import { travelSite, tripDays } from './trip-answers.mjs';
 
-const endpoint = 'https://api.openai.com/v1/responses';
-const defaultModel = 'gpt-4.1-mini';
+const openAiEndpoint = 'https://api.openai.com/v1/responses';
+const openRouterEndpoint = 'https://openrouter.ai/api/v1/chat/completions';
+const defaultOpenAiModel = 'gpt-4.1-mini';
+const freeVisionModels = new Set(['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free']);
+const maxOutput = 320;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const instructions = [
   '你是五人關西旅行群組的小精靈。用繁體中文先直接回答團員真正問的問題，再給至多三個有用的依據或下一步。',
@@ -11,7 +14,7 @@ const instructions = [
   '照片辨識先說看得到的線索，再說可能是哪裡及尚缺什麼。不要假定分店、地址或城市。',
   '營業時間、實時班次、票價及優惠資格等會變動的事實，須有這次查到的官方來源才稱為已確認。手札資料須標明是行程備查。'
     + '查不到就直接說明，必要時問一個澄清問題。不要編造連結、來源或店家資訊。',
-  '回答以容易在 LINE 手機看清楚為主，使用簡短段落，可加數字條列。不要重複貼長網址。',
+  '預設約 200 個中文字，先一兩句給結論，再給至多三點說明。除非使用者要求詳述，避免背景長文。不要重複貼長網址。',
 ].join('\n');
 
 function sourceButton(label, value) {
@@ -29,7 +32,8 @@ function sourceButton(label, value) {
 function formatAiAnswer(data, defaultSources) {
   const segments = (data.output ?? []).flatMap((item) => item.type === 'message' ? item.content ?? [] : [])
     .filter((item) => item.type === 'output_text' && typeof item.text === 'string');
-  const text = segments.map((item) => item.text.trim()).filter(Boolean).join('\n\n');
+  const chat = data.choices?.[0]?.message?.content;
+  const text = typeof chat === 'string' ? chat.trim() : segments.map((item) => item.text.trim()).filter(Boolean).join('\n\n');
   if (!text) return null;
   const citations = segments.flatMap((item) => item.annotations ?? [])
     .filter((item) => item.type === 'url_citation')
@@ -42,15 +46,43 @@ function formatAiAnswer(data, defaultSources) {
   }).slice(0, 2);
   return {
     title: '小精靈回覆',
-    lines: text.slice(0, 1900).split(/\n{2,}/).filter(Boolean),
+    lines: Array.from(text).slice(0, 700).join('').split(/\n{2,}/).filter(Boolean),
     actions: actions.length ? actions : [{ label: '查看四日行程', uri: travelSite }],
   };
 }
 
+async function reserveQuota(config, eventKey, request) {
+  if (!eventKey || !config.INBOX_URL || !config.INBOX_SECRET) return 'unavailable';
+  try {
+    const response = await request(config.INBOX_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reserve-ai', secret: config.INBOX_SECRET, id: eventKey }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const result = response.ok ? await response.json() : null;
+    if (result?.ok === true && result.allowed === true) return 'allowed';
+    if (result?.ok === true && result.allowed === false && ['limit', 'duplicate'].includes(result.reason)) return result.reason;
+  } catch {
+    console.warn('AI usage quota could not be checked');
+  }
+  return 'unavailable';
+}
+
 export function createAiAnswer(config, request = fetch) {
-  if (config.OPENAI_ENABLED !== 'true' || !config.OPENAI_API_KEY?.trim()) return null;
-  const searchEnabled = config.OPENAI_WEB_SEARCH === 'true';
-  return async ({ question, image, sharedPost, trip, place, officialHours }) => {
+  const provider = config.AI_PROVIDER || 'openai';
+  if (!['openai', 'openrouter'].includes(provider)) return null;
+  const free = provider === 'openrouter';
+  const key = (free ? config.OPENROUTER_API_KEY : config.OPENAI_API_KEY)?.trim();
+  const model = free ? config.OPENROUTER_MODEL?.trim() || [...freeVisionModels][0]
+    : config.OPENAI_MODEL?.trim() || defaultOpenAiModel;
+  if ((config.AI_ENABLED ?? config.OPENAI_ENABLED) !== 'true' || !key || (free && !freeVisionModels.has(model))) return null;
+  const searchEnabled = !free && config.OPENAI_WEB_SEARCH === 'true';
+  return async ({ eventKey, question, image, sharedPost, trip, place, officialHours }) => {
+    const quota = await reserveQuota(config, eventKey, request);
+    if (quota === 'limit') return { notice: 'AI 問答已達使用上限。仍可傳 #手札 查行程，或使用 #景點推薦。' };
+    if (quota === 'duplicate') return { skip: true };
+    if (quota !== 'allowed') return { notice: '目前無法確認 AI 使用額度，請稍後再試。旅遊手札仍可用 #手札 開啟。' };
     const sources = [];
     const evidence = [
       '四日手札概要（12/24–12/27，尚未確認的安排以手札為準）：',
@@ -69,28 +101,35 @@ export function createAiAnswer(config, request = fetch) {
       evidence.push('手札中相符的行程或交通資訊：', trip.title, ...trip.lines);
       sources.push(...trip.actions.map((link) => sourceButton(link.label, link.uri)));
     }
-    const input = [
-      { type: 'input_text', text: '使用者問題：\n' + (question || '這張圖片可能是什麼？') },
-      { type: 'input_text', text: '可用參考資料：\n' + evidence.join('\n').slice(0, 7200) },
-    ];
-    if (image && imageTypes.has(image.mime)) {
-      input.push({ type: 'input_image', detail: 'low', image_url: 'data:' + image.mime + ';base64,' + image.base64 });
+    const questionText = '使用者問題：\n' + (question || '這張圖片可能是什麼？').slice(0, 2000);
+    const evidenceText = '可用參考資料：\n' + evidence.join('\n').slice(0, 5000);
+    const imageUrl = image && imageTypes.has(image.mime)
+      ? 'data:' + image.mime + ';base64,' + image.base64 : null;
+
+    let body;
+    if (free) {
+      const content = [{ type: 'text', text: questionText + '\n\n' + evidenceText }];
+      if (imageUrl) content.push({ type: 'image_url', image_url: { url: imageUrl } });
+      body = {
+        model,
+        messages: [{ role: 'system', content: instructions }, { role: 'user', content }],
+        max_tokens: maxOutput,
+        provider: { allow_fallbacks: false, data_collection: 'deny', max_price: { prompt: 0, completion: 0, image: 0, request: 0 } },
+      };
+    } else {
+      const content = [{ type: 'input_text', text: questionText }, { type: 'input_text', text: evidenceText }];
+      if (imageUrl) content.push({ type: 'input_image', detail: 'low', image_url: imageUrl });
+      body = { model, instructions, input: [{ role: 'user', content }], max_output_tokens: maxOutput, store: false };
+      if (searchEnabled) {
+        body.tools = [{ type: 'web_search' }];
+        body.max_tool_calls = 1;
+      }
     }
-    const body = {
-      model: config.OPENAI_MODEL?.trim() || defaultModel,
-      instructions,
-      input: [{ role: 'user', content: input }],
-      max_output_tokens: 500,
-      store: false,
-    };
-    if (searchEnabled) {
-      body.tools = [{ type: 'web_search' }];
-      body.max_tool_calls = 1;
-    }
+
     try {
-      const response = await request(endpoint, {
+      const response = await request(free ? openRouterEndpoint : openAiEndpoint, {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + config.OPENAI_API_KEY.trim(), 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(18000),
       });
@@ -98,7 +137,8 @@ export function createAiAnswer(config, request = fetch) {
         console.warn('AI question request was rejected', response.status);
         return null;
       }
-      return formatAiAnswer(await response.json(), sources);
+      const answer = formatAiAnswer(await response.json(), sources);
+      return answer ? { answer } : null;
     } catch {
       console.warn('AI question request was not completed');
       return null;

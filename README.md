@@ -32,6 +32,11 @@ Google 試算表與 Drive 資料夾維持私人權限。指定群組中的明確
 
 ## AI 問答（預設關閉）
 
-在同一個 Render LINE 收件服務的 Environment 設定 OPENAI_API_KEY 與 OPENAI_ENABLED=true，即可讓指定群組中主動 @小精靈或使用 #查景點 的問題送至 OpenAI Responses API。可用 OPENAI_MODEL 指定模型，預設 gpt-4.1-mini。OPENAI_WEB_SEARCH=true 會允許每次請求最多一次網路搜尋，依 API 用量計費。
+先用新版 Inbox.gs 更新 Apps Script 的現有網頁應用程式部署，以原本的「執行身分」和「誰可以存取」設定發佈新版本。程式使用指令碼屬性在同一把鎖內預留額度。每天最多 30 次，以台灣日期計算，整個收件服務累計最多 150 次。服務重啟不會重設；同一 LINE 事件重送時不重複發出模型請求。無法確認額度時停止呼叫模型。
 
-程式只送當次查詢文字、使用者明確引用的圖片，以及回答用的公開手札或 Threads 貼文預覽。不送群組識別碼、LINE 憑證、投稿試算表或聊天紀錄。Responses API 設定 store=false。API 呼叫失敗時回退原有查詢機制。#手札、#使用方式等直接指令與 #景點推薦仍走原有程式。查詢不寫入投稿清單。
+在 Render 的 LINE 收件服務設定 AI_ENABLED=true 和 AI_PROVIDER，再設定對應的金鑰。
+
+- AI_PROVIDER=openrouter 使用 OPENROUTER_API_KEY。預設 google/gemma-4-26b-a4b-it:free，也可選 google/gemma-4-31b-it:free。只允許這兩個免費模型、零單價及拒絕資料蒐集的端點。無符合端點或遇到額度限制時，直接回退手札查詢。
+- AI_PROVIDER=openai 使用 OPENAI_API_KEY，預設 gpt-4.1-mini，可用 OPENAI_MODEL 修改。此選項依用量計費。OPENAI_WEB_SEARCH=true 可額外允許每次最多一次搜尋。
+
+每次最多輸出 320 tokens，回覆預設約 200 個中文字，先給結論，最多三個補充點。程式只送當次查詢文字、團員明確引用的圖片，以及回答用的公開手札或 Threads 貼文預覽。群組 ID、LINE 憑證、投稿試算表和聊天紀錄不送給模型。#手札、#使用方式及 #景點推薦仍走原有程式。

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { cardText, resolvePlace } from './places.mjs';
@@ -231,9 +231,13 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
             checkedPlaceId = place.id;
             checkedHours = await lookupOfficialHours(place, text, request);
           }
-          const answer = await askAi({ question: text, image, sharedPost, trip: tripAnswer, place, officialHours: checkedHours });
-          if (answer) {
-            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, infoCard(answer), request);
+          const eventKey = typeof event.webhookEventId === 'string'
+            ? 'ai:' + createHash('sha256').update(event.webhookEventId).digest('hex') : '';
+          const outcome = await askAi({ eventKey, question: text, image, sharedPost, trip: tripAnswer, place, officialHours: checkedHours });
+          if (outcome?.skip) continue;
+          if (outcome?.answer || outcome?.notice) {
+            const message = outcome.answer ? infoCard(outcome.answer) : outcome.notice;
+            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, message, request);
             continue;
           }
           if (fallback) {
