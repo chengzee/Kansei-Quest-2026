@@ -1,12 +1,13 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { cardText, resolvePlace } from './places.mjs';
+import { cardText, findHandbookContext, resolvePlace } from './places.mjs';
 import { readImageText } from './ocr.mjs';
 import { lookupOfficialHours } from './official-hours.mjs';
 import { answerTrip, travelSite } from './trip-answers.mjs';
 import { answerSharedPost } from './shared-posts.mjs';
 import { createAiAnswer } from './ai-answer.mjs';
+import { createHandbookLoader } from './handbook.mjs';
 
 const demoRoutes = {
   '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
@@ -131,6 +132,7 @@ async function replyToLine(token, replyToken, content, request) {
 export function createInbox(config, request = fetch, recognize = readImageText) {
   const { LINE_CHANNEL_SECRET, LINE_ACCESS_TOKEN, LINE_GROUP_ID, LINE_SETUP_CODE, INBOX_URL, INBOX_SECRET } = config;
   const askAi = createAiAnswer(config, request);
+  const loadHandbook = createHandbookLoader(request);
   let windowEnds = 0;
   let windowCount = 0;
   const counts = new Map();
@@ -238,14 +240,16 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         let checkedPlaceId;
         let checkedHours = '';
         if (!save && askAi) {
-          const { place } = textPlace ?? resolvePlace({ text });
+          const placeResult = textPlace ?? resolvePlace({ text });
+          const { place } = placeResult;
+          const handbook = findHandbookContext(text, await loadHandbook());
           if (place) {
             checkedPlaceId = place.id;
             checkedHours = await lookupOfficialHours(place, text, request);
           }
           const eventKey = typeof event.webhookEventId === 'string'
             ? 'ai:' + createHash('sha256').update(event.webhookEventId).digest('hex') : '';
-          const outcome = await askAi({ eventKey, question: text, image, sharedPost, trip: tripAnswer, place, officialHours: checkedHours });
+          const outcome = await askAi({ eventKey, question: text, image, sharedPost, trip: tripAnswer, place, officialHours: checkedHours, handbook });
           if (outcome?.skip) continue;
           if (outcome?.answer || (outcome?.notice && !fallback)) {
             const message = outcome.answer ? infoCard(outcome.answer) : outcome.notice;
@@ -256,9 +260,15 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
             await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof fallback === 'string' ? fallback : infoCard(fallback), request);
             continue;
           }
-          if (outcome?.unavailable && !place && !image) {
-            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken,
-              'AI 服務目前忙碌，這則問題暫時無法分析。請稍後再試，也可以傳 #手札 查四日行程。', request);
+          if (outcome?.unavailable && !image && !checkedHours) {
+            const entries = [...handbook.named, ...handbook.related].slice(0, 3);
+            const notice = 'AI 暫時無法分析這則問題。';
+            const message = entries.length ? infoCard({
+              title: '手札參考資料',
+              lines: [notice, ...entries.map((entry) => entry.name + '｜' + entry.description.slice(0, 170))],
+              actions: [...new Set(entries.map((entry) => entry.source))].slice(0, 2).map((uri) => ({ label: '查看資料來源', uri })),
+            }) : notice + ' 你也可以傳 #手札 查四日行程。';
+            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, message, request);
             continue;
           }
           if (image) {

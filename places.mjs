@@ -91,6 +91,38 @@ function findNameMatches(readable) {
   return [...new Set(visible.map(({ place }) => place))];
 }
 
+function searchTerms(text) {
+  const terms = new Set();
+  const words = text.normalize('NFKC').toLowerCase().match(/[a-z0-9]{2,}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,}/gu) ?? [];
+  for (const word of words) {
+    if (/^[a-z0-9]+$/u.test(word)) terms.add(word);
+    else for (let i = 0; i + 1 < word.length; i++) terms.add(word.slice(i, i + 2));
+  }
+  return terms;
+}
+
+const placeIndex = catalog.map((place) => ({
+  place,
+  terms: searchTerms([place.name, ...place.aliases, place.address, place.description, place.hours].filter(Boolean).join(' ')),
+}));
+const termFrequency = new Map();
+for (const { terms } of placeIndex) {
+  for (const term of terms) termFrequency.set(term, (termFrequency.get(term) ?? 0) + 1);
+}
+
+export function findHandbookContext(question, records = []) {
+  const text = question.slice(0, 2000).replace(/https?:\/\/\S+/giu, '');
+  const named = findNameMatches(normalize(text.replaceAll('八版神社', '八坂神社')));
+  const terms = [...searchTerms(text)].filter((term) => (termFrequency.get(term) ?? 0) <= placeIndex.length / 6);
+  const publicIndex = records.map((place) => ({ place, terms: searchTerms(place.name + ' ' + place.description) }));
+  const related = [...placeIndex, ...publicIndex].map(({ place, terms: indexed }) => {
+    const matches = terms.filter((term) => indexed.has(term));
+    const score = matches.reduce((sum, term) => sum + Math.log1p(placeIndex.length / (termFrequency.get(term) ?? 1)), 0);
+    return { place, score: matches.length >= 2 ? score : 0 };
+  }).filter(({ place, score }) => score && !named.includes(place)).sort((a, b) => b.score - a.score);
+  return { named: named.slice(0, 8), related: related.slice(0, 8).map(({ place }) => place) };
+}
+
 export function resolvePlace({ text = '', imageText = '' }) {
   const query = normalize(normalizeUrl(text)).replace(/^(?:(?:請|幫我)介紹(?:一下)?|介紹(?:一下)?|認識一下)/u, '');
   const readable = normalize((normalizeUrl(text) + ' ' + imageText).replaceAll('二三年坂', '二年坂 三年坂'));
