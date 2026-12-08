@@ -19,7 +19,7 @@ const travelSiteCommand = /^#?(?:手札|網站|旅遊網站|開啟旅遊網站|�
 const helpText = [
   '我是 CZ旅遊小精靈，大家可以用下面的方式查行程和分享景點。',
   '🌐 開啟四日行程\n傳：#手札 或 #網站',
-  '🔎 只想問景點\n傳：#查景點 勝尾寺\n也可以用 LINE 的 @ 選我，再問「勝尾寺幾點開？」或在同一則訊息貼上連結。查詢只回覆資訊，不加入清單。',
+  '🔎 查景點或區域\n傳：#查景點 勝尾寺，或 #查景點 梅田\n也可以用 LINE 的 @ 選我，再問「勝尾寺幾點開？」或在同一則訊息貼上連結。查詢只回覆資訊，不加入清單。',
   '🖼️ 問照片裡是哪裡\n長按原圖 → 回覆 → 用 LINE 的 @ 選我，再寫「這是哪裡？」有店名或城市線索也可以一起寫。',
   '📌 直接加入景點清單\n傳：#景點推薦 勝尾寺 https://katsuo-ji-temple.or.jp/\n推薦圖片時，回覆原圖並傳：#景點推薦\n團員的推薦會直接收錄，資料不全時標示待補。',
   '想再看一次，單獨傳 # 或傳 #使用方式',
@@ -73,13 +73,41 @@ function placeReply({ place, candidates = [] }) {
   return '目前還無法確認景點。請再 @我，補上店名、分店或含有店名的地圖連結。';
 }
 
-async function replyToLine(token, replyToken, text, request) {
+function placeCard(place, note = '') {
+  const area = place.kind === 'area';
+  const fields = [note, place.description, (area ? '位置' : '地址') + '｜' + place.address, '開放資訊｜' + place.hours]
+    .filter(Boolean);
+  const button = (label, uri) => ({ type: 'button', height: 'sm', action: { type: 'uri', label, uri } });
+  return {
+    type: 'flex',
+    altText: [place.name, note, place.hours].filter(Boolean).join('｜').slice(0, 350),
+    contents: {
+      type: 'bubble',
+      body: {
+        type: 'box', layout: 'vertical', spacing: 'md',
+        contents: [
+          { type: 'text', text: place.name, weight: 'bold', size: 'lg', wrap: true },
+          ...fields.map((text) => ({ type: 'text', text, wrap: true, size: 'sm', color: '#243E36' })),
+        ],
+      },
+      footer: {
+        type: 'box', layout: 'vertical', spacing: 'sm',
+        contents: [
+          button(area ? '導航到 JR 大阪站' : 'Google Maps 導航', place.navigation),
+          button(place.sourceLabel || '官方資訊', place.source),
+        ],
+      },
+    },
+  };
+}
+
+async function replyToLine(token, replyToken, content, request) {
   if (!token || !replyToken) return;
   try {
     const response = await request('https://api.line.me/v2/bot/message/reply', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ replyToken, messages: [{ type: 'text', text }] }),
+      body: JSON.stringify({ replyToken, messages: [typeof content === 'string' ? { type: 'text', text: content } : content] }),
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) console.warn('LINE reply was not delivered', response.status);
@@ -178,7 +206,9 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         const responseText = placeReply(result);
         if (!save) {
           const officialHours = result.place ? await lookupOfficialHours(result.place, text, request) : '';
-          const lookupReply = officialHours ? cardText({ ...result.place, hours: officialHours }) : responseText;
+          const lookupReply = result.place
+            ? placeCard({ ...result.place, hours: officialHours || result.place.hours }, result.hint)
+            : responseText;
           await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, lookupReply, request);
           continue;
         }
@@ -208,7 +238,8 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
           throw error;
         }
         const receipt = place ? '已加入景點清單。' : '已加入景點清單，標記為待補資料。';
-        await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, receipt + '\n\n' + responseText, request);
+        const message = place ? placeCard(place, receipt + (result.hint ? ' ' + result.hint : '')) : receipt + '\n\n' + responseText;
+        await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, message, request);
       }
       return reply(200);
     } catch {

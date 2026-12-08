@@ -50,6 +50,16 @@ const places = [
   },
 ];
 
+const umeda = {
+  id: 'umeda', name: '梅田', kind: 'area', aliases: ['梅田', 'Umeda', '大阪站', '大阪駅', 'Osaka Station'],
+  address: '大阪府大阪市北區，從 JR 大阪站出發',
+  destination: 'Osaka Station, Osaka',
+  description: '北側：Grand Front Osaka、LINKS UMEDA。南側：大丸梅田。想看夜景可查「梅田空中庭園」。',
+  hours: '各商場與店鋪的營業時間不同，可查個別場所。',
+  source: 'https://osakastationcity.com/',
+  sourceLabel: '大阪站資訊',
+};
+
 const normalize = (value) => value.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu, '');
 const normalizeUrl = (url) => {
   try { return decodeURIComponent(url.replaceAll('+', ' ')); }
@@ -60,12 +70,20 @@ export function resolvePlace({ text = '', imageText = '' }) {
   const readable = normalize(normalizeUrl(text) + ' ' + imageText);
   const candidates = places.filter((place) => place.aliases.some((alias) => readable.includes(normalize(alias)))
     || (place.source && text.includes(place.source)));
+  const venueAliases = candidates.flatMap(({ aliases }) => aliases.map(normalize)).sort((a, b) => b.length - a.length);
+  const areaText = venueAliases.reduce((remaining, alias) => remaining.replaceAll(alias, ' '), readable);
+  const umedaMatched = umeda.aliases.some((alias) => areaText.includes(normalize(alias)));
+  const umedaTypo = !umedaMatched && areaText.includes('梅天');
+  if (umedaMatched || umedaTypo) candidates.push(umeda);
   if (candidates.length !== 1) return { candidates: candidates.map(({ name }) => name) };
 
-  const { id, name, address, description, hours, source } = candidates[0];
-  const destination = encodeURIComponent(name + ' ' + address);
+  const { id, name, address, description, hours, source, kind, sourceLabel, destination } = candidates[0];
   return {
-    place: { id, name, address, description, hours, source, navigation: 'https://www.google.com/maps/dir/?api=1&destination=' + destination },
+    place: {
+      id, name, address, description, hours, source, kind, sourceLabel,
+      navigation: 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination || name + ' ' + address),
+    },
+    hint: umedaTypo ? '你可能是指「梅田」。' : '',
   };
 }
 
