@@ -18,7 +18,7 @@ const travelSiteCommand = /^#?(?:手札|網站|旅遊網站|開啟旅遊網站|�
 const helpText = [
   '我是關西冒險者手札，幫大家查詢與推薦旅遊景點。',
   '🔎 只想查：用 LINE 的 @ 選我，貼上店名或連結。看圖片就先「回覆」引用原圖，再 @我。我只在群組回覆，查詢不寫入投稿表。',
-  '📌 想留給主揪：在同一則訊息加上 #景點推薦，再加連結或店名；也可以引用圖片後加上 #景點推薦。這才會存入私人收件清單，由主揪確認是否更新網站。',
+  '📌 想加入景點清單：傳 #景點推薦 加連結或店名，或引用圖片再傳 #景點推薦。團員的推薦會直接收錄；資訊不足的項目先標為待補資料。',
   '🌐 查看四日行程：在群組傳 #手札 或 #網站，就會收到正式網站連結。',
   '之後在群組傳 #使用方式，就能再看這份說明。',
 ].join('\n\n');
@@ -203,7 +203,7 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
             '目前無法儲存這則投稿，請稍後重試。', request);
           throw error;
         }
-        const receipt = place ? '已收錄推薦，等待主揪確認。' : '投稿已存為待確認。';
+        const receipt = place ? '已加入景點清單。' : '已加入景點清單，標記為待補資料。';
         await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, receipt + '\n\n' + responseText, request);
       }
       return reply(200);

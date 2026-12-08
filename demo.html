@@ -17,7 +17,7 @@ button{font:inherit;background:#17372c;color:white;border:1px solid #17372c;bord
 </style>
 </head>
 <body>
-<header><p>KANSAI QUEST 2026</p><h1>景點投稿 Demo</h1><p>模擬 LINE 投稿、辨識與主揪核准。這個畫面的按鈕只更新本頁的展示清單。</p></header>
+<header><p>KANSAI QUEST 2026</p><h1>景點投稿 Demo</h1><p>模擬 LINE 投稿與辨識。投稿直接加入本頁展示清單。</p></header>
 <main>
 <section aria-labelledby="submit-title">
 <h2 id="submit-title">試送一則投稿</h2>
@@ -35,13 +35,13 @@ button{font:inherit;background:#17372c;color:white;border:1px solid #17372c;bord
 </form>
 </section>
 <section aria-labelledby="review-title">
-<h2 id="review-title">機器人回覆與候選資料</h2>
+<h2 id="review-title">機器人回覆與景點資料</h2>
 <p id="result" role="status"></p>
 <div id="candidate"></div>
 </section>
 <section aria-labelledby="list-title">
 <h2 id="list-title">HTML 景點清單</h2>
-<p id="list-status" role="status">核准後，景點會出現在這裡。</p>
+<p id="list-status" role="status">推薦的景點會出現在這裡。</p>
 <div id="approved"></div>
 </section>
 </main>
@@ -54,7 +54,7 @@ const candidate = document.querySelector('#candidate');
 const result = document.querySelector('#result');
 const approved = document.querySelector('#approved');
 const listStatus = document.querySelector('#list-status');
-const approvedIds = new Set();
+const savedIds = new Set();
 const samples = {
   link: ['https://katsuo-ji-temple.or.jp/', ''],
   image: ['', '京都東山　清水寺　境内案内'],
@@ -94,12 +94,26 @@ document.querySelector('#submission').addEventListener('submit', (event) => {
   candidate.replaceChildren();
   const {place, candidates = []} = resolvePlace({text: text.value, imageText: imageText.value});
   if (!place) {
-    result.textContent = candidates.length
-      ? '找到多個景點，請確認要收錄哪一個。'
-      : '目前無法確認景點，請補店名、分店或 Google Maps 連結。';
+    const message = candidates.length
+      ? '找到多個景點，請選擇你指的是哪一個。'
+      : '請補店名、分店或 Google Maps 連結。';
+    const key = [text.value.trim(), imageText.value.trim()].join('\n').trim();
+    if (!key) {
+      result.textContent = '請先輸入景點名稱、網址或圖片辨識文字。';
+      return;
+    }
+    const pendingId = 'pending:' + key;
+    result.textContent = '已加入展示清單，標記為待補資料。' + message;
+    if (!document.getElementById(pendingId)) {
+      const card = element('article', '');
+      card.id = pendingId;
+      card.append(element('h3', '景點待補資料'), element('p', message));
+      approved.append(card);
+    }
     for (const name of candidates) {
       const choice = element('button', name);
       choice.addEventListener('click', () => {
+        document.getElementById(pendingId)?.remove();
         text.value = name;
         imageText.value = '';
         document.querySelector('#submission').requestSubmit();
@@ -108,18 +122,15 @@ document.querySelector('#submission').addEventListener('submit', (event) => {
     }
     return;
   }
-  result.textContent = '已辨識 ' + place.name + '，等待主揪核准。';
-  const card = placeCard(place);
-  const approve = element('button', '核准並加入展示清單');
-  approve.disabled = approvedIds.has(place.id);
-  approve.addEventListener('click', () => {
-    approvedIds.add(place.id);
-    approved.append(placeCard(place));
-    listStatus.textContent = place.name + ' 已加入展示清單。';
-    approve.disabled = true;
-  });
-  card.append(element('p', ''), approve);
-  candidate.append(card);
+  candidate.append(placeCard(place));
+  if (savedIds.has(place.id)) {
+    result.textContent = place.name + ' 已在展示清單。';
+    return;
+  }
+  savedIds.add(place.id);
+  approved.append(placeCard(place));
+  result.textContent = '已加入景點清單：' + place.name + '。';
+  listStatus.textContent = place.name + ' 已加入展示清單。';
 });
 </script>
 </body>
