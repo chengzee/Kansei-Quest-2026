@@ -12,6 +12,14 @@ const demoRoutes = {
 const command = /^#景點推薦(?=\s|$)\s*/u;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const maxImageBytes = 5 * 1024 * 1024;
+const helpText = [
+  '我是關西冒險者手札，幫大家收集旅遊景點。',
+  '🔗 推薦連結：用 LINE 的 @ 選我，在同一則訊息貼網址，可順手加上店名。',
+  '🖼️ 推薦圖片：用「回覆」引用原圖，再 @我。知道店名的話也可以一起寫。',
+  '我會回覆有沒有收到、辨識到哪個景點，或還缺什麼資訊。投稿先留在私人收件清單，由主揪確認後才更新旅遊網站。',
+  '之後在群組傳 #使用方式，就能再看這份說明。',
+].join('\n\n');
+const helpCommand = /^(?:#(?:使用方式|怎麼用)|使用方式|怎麼用|如何使用)[？?]?$/u;
 
 async function readLimited(stream, limit) {
   const chunks = [];
@@ -91,14 +99,26 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
       if (!Array.isArray(events)) return reply(400);
       for (const event of events) {
         const msg = event.message;
-        if (event.source?.type !== 'group' || event.type !== 'message' ||
-            msg?.type !== 'text' || typeof msg.text !== 'string') continue;
-        if (!LINE_GROUP_ID && LINE_SETUP_CODE && msg.text === '#綁定 ' + LINE_SETUP_CODE) {
-          console.info('Set LINE_GROUP_ID to:', event.source.groupId);
+        if (event.source?.type !== 'group') continue;
+        const boundGroup = LINE_GROUP_ID && event.source.groupId === LINE_GROUP_ID;
+        if (event.type === 'join' && boundGroup) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, helpText, request);
           continue;
         }
-        if (!LINE_GROUP_ID || event.source.groupId !== LINE_GROUP_ID) continue;
+        if (event.type !== 'message' || msg?.type !== 'text' || typeof msg.text !== 'string') continue;
+        if (!LINE_GROUP_ID && LINE_SETUP_CODE && msg.text === '#綁定 ' + LINE_SETUP_CODE) {
+          console.info('Set LINE_GROUP_ID to:', event.source.groupId);
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, helpText, request);
+          continue;
+        }
+        if (!boundGroup) continue;
         const text = submissionText(msg);
+        const input = msg.text.trim();
+        const helpRequested = input.startsWith('#') ? helpCommand.test(input) : text !== null && helpCommand.test(text);
+        if (helpRequested) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, helpText, request);
+          continue;
+        }
         if (text === null) continue;
 
         let image = null;
