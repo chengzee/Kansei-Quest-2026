@@ -75,6 +75,22 @@ async function replyToLine(token, replyToken, text, request) {
 
 export function createInbox(config, request = fetch, recognize = readImageText) {
   const { LINE_CHANNEL_SECRET, LINE_ACCESS_TOKEN, LINE_GROUP_ID, LINE_SETUP_CODE, INBOX_URL, INBOX_SECRET } = config;
+  let windowEnds = 0;
+  let windowCount = 0;
+  const counts = new Map();
+  const allowGroupAction = (userId) => {
+    const now = Date.now();
+    if (now >= windowEnds) {
+      windowEnds = now + 60000;
+      windowCount = 0;
+      counts.clear();
+    }
+    const count = counts.get(userId) ?? 0;
+    if (windowCount >= 24 || (userId && count >= 6)) return false;
+    windowCount++;
+    if (userId) counts.set(userId, count + 1);
+    return true;
+  };
   return createServer(async (req, res) => {
     const reply = (status, body = '') => {
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -88,10 +104,12 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
     }
     if (req.method !== 'POST' || req.url !== '/line/webhook') return reply(404);
     if (!LINE_CHANNEL_SECRET) return reply(503);
+    const signature = req.headers['x-line-signature'];
+    if (typeof signature !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(signature)) return reply(401);
     try {
       const raw = await readLimited(req, 256 * 1024);
       const expected = createHmac('sha256', LINE_CHANNEL_SECRET).update(raw).digest();
-      const supplied = Buffer.from(req.headers['x-line-signature'] || '', 'base64');
+      const supplied = Buffer.from(signature, 'base64');
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
         return reply(401);
       }
@@ -115,11 +133,12 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         const text = submissionText(msg);
         const input = msg.text.trim();
         const helpRequested = input.startsWith('#') ? helpCommand.test(input) : text !== null && helpCommand.test(text);
+        if (!helpRequested && text === null) continue;
+        if (!allowGroupAction(event.source.userId)) continue;
         if (helpRequested) {
           await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, helpText, request);
           continue;
         }
-        if (text === null) continue;
 
         let image = null;
         let imageText = '';
