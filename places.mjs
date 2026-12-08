@@ -28,6 +28,13 @@ const places = [
     source: 'https://nambayasaka.jp/',
   },
   {
+    id: 'tsutenkaku', name: '通天閣', aliases: ['通天閣', '通天阁', 'Tsutenkaku'],
+    address: '大阪市浪速區惠美須東1-18-6',
+    description: '大阪新世界的展望塔。可依時間選擇一般展望台，或到周邊散步。',
+    hours: '一般展望台的開放及最後入場時間以官網公告為準。',
+    source: 'https://www.tsutenkaku.co.jp/annai/',
+  },
+  {
     id: 'sky', name: '梅田空中庭園', aliases: ['梅田空中庭園', '梅田スカイビル', 'Umeda Sky Building', 'Kuchu Teien'],
     address: '大阪府大阪市北區大淀中1丁目1-88',
     description: '梅田藍天大廈的展望台，可安排在梅田購物後看夕陽或夜景。',

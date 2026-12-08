@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { cardText, resolvePlace } from './places.mjs';
 import { readImageText } from './ocr.mjs';
+import { lookupOfficialHours } from './official-hours.mjs';
 
 const demoRoutes = {
   '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
@@ -176,7 +177,9 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         const result = resolvePlace({ text, imageText });
         const responseText = placeReply(result);
         if (!save) {
-          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, responseText, request);
+          const officialHours = result.place ? await lookupOfficialHours(result.place, text, request) : '';
+          const lookupReply = officialHours ? cardText({ ...result.place, hours: officialHours }) : responseText;
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, lookupReply, request);
           continue;
         }
 
