@@ -1,6 +1,6 @@
 export const travelSite = 'https://kansai-quest-2026.onrender.com/';
 
-const tripDays = [
+export const tripDays = [
   {
     title: '12/24｜初入大阪',
     lines: ['07:00 桃園起飛，10:25 抵達關西機場。', '14:00 道頓堀みつる總本店已訂位，之後自由逛道頓堀或心齋橋。'],

@@ -6,6 +6,7 @@ import { readImageText } from './ocr.mjs';
 import { lookupOfficialHours } from './official-hours.mjs';
 import { answerTrip, travelSite } from './trip-answers.mjs';
 import { answerSharedPost } from './shared-posts.mjs';
+import { createAiAnswer } from './ai-answer.mjs';
 
 const demoRoutes = {
   '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
@@ -129,6 +130,7 @@ async function replyToLine(token, replyToken, content, request) {
 
 export function createInbox(config, request = fetch, recognize = readImageText) {
   const { LINE_CHANNEL_SECRET, LINE_ACCESS_TOKEN, LINE_GROUP_ID, LINE_SETUP_CODE, INBOX_URL, INBOX_SECRET } = config;
+  const askAi = createAiAnswer(config, request);
   let windowEnds = 0;
   let windowCount = 0;
   const counts = new Map();
@@ -198,19 +200,19 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         }
 
         const { text, save } = placeRequest;
-        if (!save && !msg.quotedMessageId) {
-          const answer = await answerSharedPost(text, request) ?? answerTrip(text);
-          if (answer) {
-            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof answer === 'string' ? answer : infoCard(answer), request);
-            continue;
-          }
+        const sharedPost = !save && !msg.quotedMessageId ? await answerSharedPost(text, request) : null;
+        const tripAnswer = !save && !sharedPost && !msg.quotedMessageId ? answerTrip(text) : null;
+        const fallback = sharedPost ?? tripAnswer;
+        if (fallback && !askAi) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof fallback === 'string' ? fallback : infoCard(fallback), request);
+          continue;
         }
         let image = null;
         let imageText = '';
         if (msg.quotedMessageId && LINE_ACCESS_TOKEN) {
           try {
             image = await loadImage(msg.quotedMessageId, LINE_ACCESS_TOKEN, request);
-            if (image) imageText = await recognize(image);
+            if (image && (save || !askAi)) imageText = await recognize(image);
           } catch {
             console.warn('Quoted image could not be analyzed');
           }
@@ -221,10 +223,37 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
           continue;
         }
 
+        let checkedPlaceId;
+        let checkedHours = '';
+        if (!save && askAi) {
+          const { place } = resolvePlace({ text });
+          if (place) {
+            checkedPlaceId = place.id;
+            checkedHours = await lookupOfficialHours(place, text, request);
+          }
+          const answer = await askAi({ question: text, image, sharedPost, trip: tripAnswer, place, officialHours: checkedHours });
+          if (answer) {
+            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, infoCard(answer), request);
+            continue;
+          }
+          if (fallback) {
+            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof fallback === 'string' ? fallback : infoCard(fallback), request);
+            continue;
+          }
+          if (image) {
+            try {
+              imageText = await recognize(image);
+            } catch {
+              console.warn('Quoted image could not be analyzed');
+            }
+          }
+        }
+
         const result = resolvePlace({ text, imageText });
         const responseText = placeReply(result);
         if (!save) {
-          const officialHours = result.place ? await lookupOfficialHours(result.place, text, request) : '';
+          const officialHours = !result.place ? ''
+            : result.place.id === checkedPlaceId ? checkedHours : await lookupOfficialHours(result.place, text, request);
           const lookupReply = result.place
             ? placeCard({ ...result.place, hours: officialHours || result.place.hours }, result.hint)
             : responseText;
