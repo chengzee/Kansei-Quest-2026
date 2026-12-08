@@ -21,9 +21,9 @@ const helpText = [
   '🔎 只想問景點\n傳：#查景點 勝尾寺\n也可以用 LINE 的 @ 選我，再問「勝尾寺幾點開？」或在同一則訊息貼上連結。查詢只回覆資訊，不加入清單。',
   '🖼️ 問照片裡是哪裡\n長按原圖 → 回覆 → 用 LINE 的 @ 選我，再寫「這是哪裡？」有店名或城市線索也可以一起寫。',
   '📌 直接加入景點清單\n傳：#景點推薦 勝尾寺 https://katsuo-ji-temple.or.jp/\n推薦圖片時，回覆原圖並傳：#景點推薦\n團員的推薦會直接收錄，資料不全時標示待補。',
-  '想再看一次，傳：#使用方式',
+  '想再看一次，單獨傳 # 或傳 #使用方式',
 ].join('\n\n');
-const helpCommand = /^(?:#(?:使用方式|怎麼用)|使用方式|怎麼用|如何使用)[？?]?$/u;
+const helpCommand = /^(?:[#＃]|#(?:使用方式|怎麼用)|使用方式|怎麼用|如何使用)[？?]?$/u;
 
 async function readLimited(stream, limit) {
   const chunks = [];
@@ -146,7 +146,7 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         if (!boundGroup) continue;
         const placeRequest = parsePlaceRequest(msg);
         const input = msg.text.trim();
-        const requestedCommand = input.startsWith('#') ? input : placeRequest?.text ?? '';
+        const requestedCommand = input.startsWith('#') || input === '＃' ? input : placeRequest?.text ?? '';
         const commandReply = helpCommand.test(requestedCommand) ? helpText
           : travelSiteCommand.test(requestedCommand) ? travelSiteText : null;
         if (commandReply === null && !placeRequest) continue;
