@@ -200,6 +200,18 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         }
 
         const { text, save } = placeRequest;
+        const textPlace = !save && !msg.quotedMessageId ? resolvePlace({ text }) : null;
+        if (textPlace && /^(?:(?:請|幫我)?介紹(?:一下)?\s*)?臨空港[？?。！!\s]*$/u.test(text.trim())) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken,
+            '你要介紹的是「臨空城」還是「關西機場」？臨空城可以逛 Outlet 和臨空公園，關西機場是搭飛機的地方。回我「介紹臨空城」或「介紹關西機場」即可。', request);
+          continue;
+        }
+        if (textPlace?.direct) {
+          const { place, hint } = textPlace;
+          const hours = await lookupOfficialHours(place, text, request);
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, placeCard({ ...place, hours: hours || place.hours }, hint), request);
+          continue;
+        }
         const sharedPost = !save && !msg.quotedMessageId ? await answerSharedPost(text, request) : null;
         const tripAnswer = !save && !sharedPost && !msg.quotedMessageId ? answerTrip(text) : null;
         const fallback = sharedPost ?? tripAnswer;
@@ -226,7 +238,7 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         let checkedPlaceId;
         let checkedHours = '';
         if (!save && askAi) {
-          const { place } = resolvePlace({ text });
+          const { place } = textPlace ?? resolvePlace({ text });
           if (place) {
             checkedPlaceId = place.id;
             checkedHours = await lookupOfficialHours(place, text, request);

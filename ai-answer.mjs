@@ -134,7 +134,10 @@ export function createAiAnswer(config, request = fetch) {
         signal: AbortSignal.timeout(18000),
       });
       if (!response.ok) {
-        console.warn('AI question request was rejected', response.status);
+        const detail = response.status === 429 && free ? await response.json().catch(() => null) : null;
+        const reason = detail?.error?.metadata?.provider_name ? 'upstream-provider'
+          : /free.models.per.day|daily|credits/i.test(detail?.error?.message ?? '') ? 'account-quota' : 'unspecified';
+        console.warn('AI question request was rejected', response.status, reason);
         return { unavailable: true };
       }
       const answer = formatAiAnswer(await response.json(), sources);

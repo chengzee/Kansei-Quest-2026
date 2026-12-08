@@ -92,8 +92,10 @@ function findNameMatches(readable) {
 }
 
 export function resolvePlace({ text = '', imageText = '' }) {
+  const query = normalize(normalizeUrl(text)).replace(/^(?:(?:請|幫我)介紹(?:一下)?|介紹(?:一下)?|認識一下)/u, '');
   const readable = normalize((normalizeUrl(text) + ' ' + imageText).replaceAll('二三年坂', '二年坂 三年坂'));
-  let candidates = findNameMatches(readable);
+  const yasakaTypo = readable.includes('八版神社');
+  let candidates = findNameMatches(readable.replaceAll('八版神社', '八坂神社'));
   if (!candidates.length) {
     const uri = text.match(/https:\/\/\S+/u)?.[0];
     if (uri) candidates = catalog.filter((place) => place.source === uri && place.sourceLabel !== '查看手札');
@@ -107,12 +109,14 @@ export function resolvePlace({ text = '', imageText = '' }) {
 
   const { id, name, address, description, hours, source, kind, sourceLabel, navigationLabel, destination } = candidates[0];
   return {
+    direct: !imageText && (umedaTypo ? query === '梅天'
+      : [...candidates[0].searchNames, ...candidates[0].exactNames].includes(query.replaceAll('八版神社', '八坂神社'))),
     place: {
       id, name, address, description, source, kind, sourceLabel, navigationLabel,
       hours: hours || '手札未收錄確認時間；請查來源或當日公告。',
       navigation: 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination || name + ' ' + address),
     },
-    hint: umedaTypo ? '你可能是指「梅田」。' : '',
+    hint: umedaTypo ? '你可能是指「梅田」。' : yasakaTypo && id === 'yasaka-shrine' ? '你可能是指京都的「八坂神社」。' : '',
   };
 }
 

@@ -179,10 +179,10 @@ export const itineraryPlaces = [
       "Yasaka Shrine"
     ],
     "address": "京都市東山區祇園",
-    "description": "清水寺往祇園的散步選項。京都八坂神社和大阪難波八阪神社是不同地點。",
+    "description": "京都東山區祇園的神社，位在四條通東端。可與祇園、花見小路一起安排，也是祇園祭相關的神社。",
     "destination": "Yasaka Shrine Kyoto",
-    "source": "https://kansai-quest-2026.onrender.com/#day2",
-    "sourceLabel": "查看手札"
+    "source": "https://www.yasaka-jinja.or.jp/",
+    "sourceLabel": "八坂神社官網"
   },
   {
     "id": "gion",
@@ -675,7 +675,7 @@ export const itineraryPlaces = [
       "りんくうタウン"
     ],
     "address": "大阪府泉佐野市",
-    "description": "可去 Outlet 或臨空公園，搭車往關西機場前請預留候車及行李時間。",
+    "description": "關西機場對岸的泉佐野海濱區域，可到 RINKU PREMIUM OUTLETS 購物，或到臨空公園看海。手札安排在 12/27，搭車去機場前請預留候車和領行李時間。",
     "destination": "Rinku Town Station",
     "source": "https://kansai-quest-2026.onrender.com/#day4",
     "sourceLabel": "查看手札"
@@ -749,7 +749,7 @@ export const itineraryPlaces = [
       "KIX"
     ],
     "address": "大阪府泉佐野市一帶",
-    "description": "回程 12/27 最晚 12:55 到 T1，GK055 預定 14:55 起飛。航班請以航空公司資訊為準。",
+    "description": "位在大阪灣人工島的國際機場。去程 IT210 預定 12/24 10:25 抵達；回程 GK055 預定 12/27 14:55 起飛，手札安排最晚 12:55 到 T1。航班以航空公司資訊為準。",
     "destination": "Kansai International Airport Terminal 1",
     "source": "https://kansai-quest-2026.onrender.com/#day4",
     "sourceLabel": "查看手札"
