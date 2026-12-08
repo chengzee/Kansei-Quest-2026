@@ -8,6 +8,7 @@ import { lookupOfficialHours } from './official-hours.mjs';
 const demoRoutes = {
   '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
   '/demo/places.mjs': ['text/javascript; charset=utf-8', readFileSync(new URL('./places.mjs', import.meta.url))],
+  '/demo/itinerary-places.mjs': ['text/javascript; charset=utf-8', readFileSync(new URL('./itinerary-places.mjs', import.meta.url))],
 };
 
 const recommendationCommand = /^#景點推薦(?=\s|$)\s*/u;
@@ -74,8 +75,7 @@ function placeReply({ place, candidates = [] }) {
 }
 
 function placeCard(place, note = '') {
-  const area = place.kind === 'area';
-  const fields = [note, place.description, (area ? '位置' : '地址') + '｜' + place.address, '開放資訊｜' + place.hours]
+  const fields = [note, place.description, '地點｜' + place.address, '開放資訊｜' + place.hours]
     .filter(Boolean);
   const button = (label, uri) => ({ type: 'button', height: 'sm', action: { type: 'uri', label, uri } });
   return {
@@ -93,7 +93,7 @@ function placeCard(place, note = '') {
       footer: {
         type: 'box', layout: 'vertical', spacing: 'sm',
         contents: [
-          button(area ? '導航到 JR 大阪站' : 'Google Maps 導航', place.navigation),
+          button(place.navigationLabel || 'Google Maps 導航', place.navigation),
           button(place.sourceLabel || '官方資訊', place.source),
         ],
       },

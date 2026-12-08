@@ -1,3 +1,5 @@
+import { itineraryPlaces } from './itinerary-places.mjs';
+
 const places = [
   {
     id: 'katsuoji', name: '勝尾寺', aliases: ['勝尾寺', 'Katsuo-ji', 'Katsuoji'],
@@ -51,13 +53,14 @@ const places = [
 ];
 
 const umeda = {
-  id: 'umeda', name: '梅田', kind: 'area', aliases: ['梅田', 'Umeda', '大阪站', '大阪駅', 'Osaka Station'],
+  id: 'umeda', name: '梅田', kind: 'area', aliases: ['梅田', 'Umeda'],
   address: '大阪府大阪市北區，從 JR 大阪站出發',
   destination: 'Osaka Station, Osaka',
   description: '北側：Grand Front Osaka、LINKS UMEDA。南側：大丸梅田。想看夜景可查「梅田空中庭園」。',
   hours: '各商場與店鋪的營業時間不同，可查個別場所。',
   source: 'https://osakastationcity.com/',
   sourceLabel: '大阪站資訊',
+  navigationLabel: '導航到 JR 大阪站',
 };
 
 const normalize = (value) => value.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu, '');
@@ -66,21 +69,47 @@ const normalizeUrl = (url) => {
   catch { return url; }
 };
 
+const catalog = [...places, umeda, ...itineraryPlaces].map((place) => ({
+  ...place,
+  searchNames: [...new Set(place.aliases.map(normalize))],
+  exactNames: (place.exactAliases ?? []).map(normalize),
+}));
+
+function findNameMatches(readable) {
+  const matches = [];
+  for (const place of catalog) {
+    const names = place.exactNames.includes(readable) ? [...place.searchNames, readable] : place.searchNames;
+    for (const name of names) {
+      for (let start = readable.indexOf(name); start !== -1; start = readable.indexOf(name, start + name.length)) {
+        matches.push({ place, start, end: start + name.length });
+      }
+    }
+  }
+  const visible = matches.filter((match) => !matches.some((other) =>
+    other.place !== match.place && other.start <= match.start && other.end >= match.end
+    && other.end - other.start > match.end - match.start));
+  return [...new Set(visible.map(({ place }) => place))];
+}
+
 export function resolvePlace({ text = '', imageText = '' }) {
-  const readable = normalize(normalizeUrl(text) + ' ' + imageText);
-  const candidates = places.filter((place) => place.aliases.some((alias) => readable.includes(normalize(alias)))
-    || (place.source && text.includes(place.source)));
-  const venueAliases = candidates.flatMap(({ aliases }) => aliases.map(normalize)).sort((a, b) => b.length - a.length);
-  const areaText = venueAliases.reduce((remaining, alias) => remaining.replaceAll(alias, ' '), readable);
-  const umedaMatched = umeda.aliases.some((alias) => areaText.includes(normalize(alias)));
-  const umedaTypo = !umedaMatched && areaText.includes('梅天');
-  if (umedaMatched || umedaTypo) candidates.push(umeda);
+  const readable = normalize((normalizeUrl(text) + ' ' + imageText).replaceAll('二三年坂', '二年坂 三年坂'));
+  let candidates = findNameMatches(readable);
+  if (!candidates.length) {
+    const uri = text.match(/https:\/\/\S+/u)?.[0];
+    if (uri) candidates = catalog.filter((place) => place.source === uri && place.sourceLabel !== '查看手札');
+  }
+  const parentPlaces = { osaka: '大阪', kyoto: '京都' };
+  candidates = candidates.filter((place) => !parentPlaces[place.id] || !candidates.some((other) =>
+    other !== place && !parentPlaces[other.id] && other.address.includes(parentPlaces[place.id])));
+  const umedaTypo = !candidates.length && readable.includes('梅天');
+  if (umedaTypo) candidates = [umeda];
   if (candidates.length !== 1) return { candidates: candidates.map(({ name }) => name) };
 
-  const { id, name, address, description, hours, source, kind, sourceLabel, destination } = candidates[0];
+  const { id, name, address, description, hours, source, kind, sourceLabel, navigationLabel, destination } = candidates[0];
   return {
     place: {
-      id, name, address, description, hours, source, kind, sourceLabel,
+      id, name, address, description, source, kind, sourceLabel, navigationLabel,
+      hours: hours || '手札未收錄確認時間；請查來源或當日公告。',
       navigation: 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination || name + ' ' + address),
     },
     hint: umedaTypo ? '你可能是指「梅田」。' : '',

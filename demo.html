@@ -77,7 +77,7 @@ function placeCard(place) {
   card.append(data);
   const nav = element('a', 'Google Maps 導航');
   nav.href = place.navigation;
-  const source = element('a', '官方來源');
+  const source = element('a', place.sourceLabel || '官方來源');
   source.href = place.source;
   card.append(nav, ' · ', source);
   return card;
