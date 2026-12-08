@@ -135,13 +135,13 @@ export function createAiAnswer(config, request = fetch) {
       });
       if (!response.ok) {
         console.warn('AI question request was rejected', response.status);
-        return null;
+        return { unavailable: true };
       }
       const answer = formatAiAnswer(await response.json(), sources);
-      return answer ? { answer } : null;
+      return answer ? { answer } : { unavailable: true };
     } catch {
       console.warn('AI question request was not completed');
-      return null;
+      return { unavailable: true };
     }
   };
 }

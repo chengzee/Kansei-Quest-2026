@@ -26,6 +26,13 @@ const routeWords = /怎麼去|怎去|怎麼走|怎麼到|怎麼搭|要怎麼|如
 const timeWords = /幾點|何時|時間|最晚|多久|提前/u;
 const busWords = /巴士|公車|30\s*系統|末班|下一班|下班車/u;
 const planWords = /行程|安排|去哪|去什麼|去哪裡|玩什麼|怎麼玩|有什麼活動/u;
+const rainWords = /下雨|雨天|遇雨|大雨|雨勢|雨備|雨很大/u;
+const rainPlans = [
+  ['若下雨，保留 14:00 道頓堀みつる總本店的訂位。', '餐後改逛有遮棚的心齋橋筋商店街，戶外拍照和支線景點視雨勢取捨。'],
+  ['若雨勢小，保留清水寺或祇園其中一區，縮短東山古街散步。', '若雨勢大，可改以建仁寺參觀和室內午餐為主，必要時搭短程計程車，也可提早回大阪。'],
+  ['如果雨勢大，上午可把勝尾寺換成室內的大阪歷史博物館，大阪城戶外散步視雨勢省略。', '也可直接去梅田，從 LINKS UMEDA、大丸梅田等室內商場選一兩處分組逛。晚餐照原計畫在梅田或天滿選。'],
+  ['小雨且接送、寄放行李都順利時，可保留臨空城 Outlet，取消海岸散步。', '如果雨大或移動不便，直接去關西機場。最晚 12:55 抵達 T1，GK055 14:55 起飛。'],
+];
 
 function chapter(day) {
   return {
@@ -51,6 +58,16 @@ function requestedDay(text, now) {
 export function answerTrip(input, now = new Date()) {
   const text = input.normalize('NFKC');
   const day = requestedDay(text, now);
+  if (rainWords.test(text) && !/預報|降雨機率|會下雨嗎|會不會下雨/u.test(text)) {
+    const rainDay = day > 0 ? day : /京都|清水寺|祇園/u.test(text) ? 2
+      : /勝尾寺|梅田/u.test(text) ? 3 : /臨空城|回程|Outlet/iu.test(text) ? 4
+      : /道頓堀|心齋橋/u.test(text) ? 1 : 0;
+    if (rainDay) {
+      const plan = chapter(rainDay);
+      return { ...plan, title: plan.title + '雨天備案', lines: rainPlans[rainDay - 1] };
+    }
+    return '你想查哪一天的雨天備案？可以直接問「第三天下雨怎麼調整？」。';
+  }
   if (airportWords.test(text) && timeWords.test(text)) {
     if (/去程|出發|桃園起飛|IT210/iu.test(text) || day === 1) return {
       title: '12/24｜去程航班',

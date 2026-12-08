@@ -235,13 +235,18 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
             ? 'ai:' + createHash('sha256').update(event.webhookEventId).digest('hex') : '';
           const outcome = await askAi({ eventKey, question: text, image, sharedPost, trip: tripAnswer, place, officialHours: checkedHours });
           if (outcome?.skip) continue;
-          if (outcome?.answer || outcome?.notice) {
+          if (outcome?.answer || (outcome?.notice && !fallback)) {
             const message = outcome.answer ? infoCard(outcome.answer) : outcome.notice;
             await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, message, request);
             continue;
           }
           if (fallback) {
             await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof fallback === 'string' ? fallback : infoCard(fallback), request);
+            continue;
+          }
+          if (outcome?.unavailable && !place && !image) {
+            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken,
+              'AI 服務目前忙碌，這則問題暫時無法分析。請稍後再試，也可以傳 #手札 查四日行程。', request);
             continue;
           }
           if (image) {
