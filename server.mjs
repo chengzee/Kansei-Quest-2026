@@ -9,16 +9,16 @@ const demoRoutes = {
   '/demo/places.mjs': ['text/javascript; charset=utf-8', readFileSync(new URL('./places.mjs', import.meta.url))],
 };
 
-const command = /^#景點推薦(?=\s|$)\s*/u;
+const recommendationCommand = /^#景點推薦(?=\s|$)\s*/u;
+const lookupCommand = /^#查景點(?=\s|$)\s*/u;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const maxImageBytes = 5 * 1024 * 1024;
 const travelSiteText = '關西冒險者手札｜四日行程、交通與景點\nhttps://kansai-quest-2026.onrender.com/';
 const travelSiteCommand = /^#?(?:旅遊網站|開啟旅遊網站|行程網站)[？?]?$/u;
 const helpText = [
-  '我是關西冒險者手札，幫大家收集旅遊景點。',
-  '🔗 推薦連結：用 LINE 的 @ 選我，在同一則訊息貼網址，可順手加上店名。',
-  '🖼️ 推薦圖片：用「回覆」引用原圖，再 @我。知道店名的話也可以一起寫。',
-  '我會回覆有沒有收到、辨識到哪個景點，或還缺什麼資訊。投稿先留在私人收件清單，由主揪確認後才更新旅遊網站。',
+  '我是關西冒險者手札，幫大家查詢與推薦旅遊景點。',
+  '🔎 只想查：用 LINE 的 @ 選我，貼上店名或連結。看圖片就先「回覆」引用原圖，再 @我。我只在群組回覆，查詢不寫入投稿表。',
+  '📌 想留給主揪：在同一則訊息加上 #景點推薦，再加連結或店名；也可以引用圖片後加上 #景點推薦。這才會存入私人收件清單，由主揪確認是否更新網站。',
   '🌐 查看四日行程：在群組傳 #旅遊網站，就會收到正式網站連結。',
   '之後在群組傳 #使用方式，就能再看這份說明。',
 ].join('\n\n');
@@ -50,15 +50,25 @@ async function loadImage(id, token, request) {
   return { mime, base64: (await readLimited(response.body, maxImageBytes)).toString('base64') };
 }
 
-function submissionText(msg) {
+function parsePlaceRequest(msg) {
   const mentions = (msg.mention?.mentionees ?? [])
     .filter((mention) => mention.isSelf === true && Number.isSafeInteger(mention.index) && Number.isSafeInteger(mention.length))
     .sort((a, b) => b.index - a.index);
-  if (!mentions.length && !command.test(msg.text)) return null;
-  return mentions.reduce(
-    (text, mention) => text.slice(0, mention.index) + text.slice(mention.index + mention.length),
+  const text = mentions.reduce(
+    (body, mention) => body.slice(0, mention.index) + body.slice(mention.index + mention.length),
     msg.text
-  ).trim().replace(command, '').trim();
+  ).trim();
+  if (recommendationCommand.test(text)) return { text: text.replace(recommendationCommand, ''), save: true };
+  if (lookupCommand.test(text)) return { text: text.replace(lookupCommand, ''), save: false };
+  return mentions.length ? { text, save: false } : null;
+}
+
+function placeReply({ place, candidates = [] }) {
+  if (place) return cardText(place);
+  if (candidates.length) {
+    return '找到多個景點：' + candidates.join('、') + '。請再 @我並告訴我想查哪一個。';
+  }
+  return '目前還無法確認景點。請再 @我，補上店名、分店或含有店名的地圖連結。';
 }
 
 async function replyToLine(token, replyToken, text, request) {
@@ -133,18 +143,19 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
           continue;
         }
         if (!boundGroup) continue;
-        const text = submissionText(msg);
+        const placeRequest = parsePlaceRequest(msg);
         const input = msg.text.trim();
-        const requestedCommand = input.startsWith('#') ? input : text ?? '';
+        const requestedCommand = input.startsWith('#') ? input : placeRequest?.text ?? '';
         const commandReply = helpCommand.test(requestedCommand) ? helpText
           : travelSiteCommand.test(requestedCommand) ? travelSiteText : null;
-        if (commandReply === null && text === null) continue;
+        if (commandReply === null && !placeRequest) continue;
         if (!allowGroupAction(event.source.userId)) continue;
         if (commandReply !== null) {
           await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, commandReply, request);
           continue;
         }
 
+        const { text, save } = placeRequest;
         let image = null;
         let imageText = '';
         if (msg.quotedMessageId && LINE_ACCESS_TOKEN) {
@@ -161,8 +172,15 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
           continue;
         }
 
-        const { place, candidates = [] } = resolvePlace({ text, imageText });
-        const analysis = place ? cardText(place) : candidates.length
+        const result = resolvePlace({ text, imageText });
+        const responseText = placeReply(result);
+        if (!save) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, responseText, request);
+          continue;
+        }
+
+        const { place, candidates = [] } = result;
+        const analysis = place ? responseText : candidates.length
           ? '待確認：' + candidates.join('、')
           : '待確認景點名稱或分店';
         try {
@@ -185,15 +203,8 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
             '目前無法儲存這則投稿，請稍後重試。', request);
           throw error;
         }
-        const replyText = place ? [
-          '已收到「' + place.name + '」，等待主揪確認。',
-          place.address,
-          place.hours,
-          place.navigation,
-        ].join('\n') : candidates.length
-          ? '找到多個景點：' + candidates.join('、') + '。請再 @我並告訴我想收錄哪一個。'
-          : '投稿已收到，但景點還無法確認。請再 @我，補上店名、分店或含有店名的地圖連結。';
-        await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, replyText, request);
+        const receipt = place ? '已收錄推薦，等待主揪確認。' : '投稿已存為待確認。';
+        await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, receipt + '\n\n' + responseText, request);
       }
       return reply(200);
     } catch {
