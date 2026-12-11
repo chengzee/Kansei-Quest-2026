@@ -1,15 +1,37 @@
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const require = createRequire(import.meta.url);
+const run = promisify(execFile);
 const languages = ['jpn', 'chi_tra', 'eng'];
 let running = false;
+
+async function ensureOcrDependencies() {
+  try {
+    require.resolve('tesseract.js');
+    return;
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+  }
+  await run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+    cwd: fileURLToPath(new URL('.', import.meta.url)), timeout: 25000,
+  });
+}
 
 export async function readImageText(image) {
   if (running) return '';
   running = true;
+  try {
+    await ensureOcrDependencies();
+  } catch (error) {
+    running = false;
+    throw error;
+  }
   let worker;
   let timer;
   let expired = false;

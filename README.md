@@ -10,7 +10,7 @@
 
 ## LINE webhook
 
-使用 Node 22 至 24，先執行 \`npm ci --ignore-scripts\`，再執行 \`npm start\`。Render 免費 Web Service 可用 Node Runtime，Build Command 建議為 \`npm ci --ignore-scripts\`，Start Command 為 \`npm start\`。既有服務若使用 \`true\` 作為建置指令，啟動腳本會補裝必要依賴。免費服務可能休眠。於服務的環境變數存入 LINE_CHANNEL_SECRET、LINE_ACCESS_TOKEN、INBOX_URL 和 INBOX_SECRET。
+使用 Node 22 至 24，先執行 \`npm ci --ignore-scripts\`，再執行 \`npm start\`。Render 免費 Web Service 可用 Node Runtime，Build Command 建議為 \`npm ci --ignore-scripts\`，Start Command 為 \`npm start\`。既有服務若使用 \`true\` 作為建置指令，只有需要圖片文字辨識且套件尚未安裝時才補裝依賴。免費服務可能休眠。於服務的環境變數存入 LINE_CHANNEL_SECRET、LINE_ACCESS_TOKEN、INBOX_URL 和 INBOX_SECRET。
 
 1. 在 LINE Developers 開啟 Messaging API 頻道，將服務的 /line/webhook HTTPS URL 設為 Webhook URL，驗證後啟用 Webhook。建議開啟 Webhook redelivery。
 2. 啟用允許機器人加入群組，再邀請官方帳號進入旅遊群組。若還不知道群組 ID，先設定一組高強度隨機 LINE_SETUP_CODE，在指定群組傳「#綁定 設定的代碼」，從部署日誌取得 LINE_GROUP_ID。設定 LINE_GROUP_ID 後移除 LINE_SETUP_CODE。程式以群組 ID 限制收件。

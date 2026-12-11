@@ -329,5 +329,7 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
-  createInbox(process.env).listen(Number(process.env.PORT || 3000), '0.0.0.0');
+  createInbox(process.env).listen(Number(process.env.PORT || 3000), '0.0.0.0', () => {
+    console.info('LINE webhook ready');
+  });
 }

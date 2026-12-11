@@ -5,8 +5,7 @@
     "node": ">=22 <25"
   },
   "scripts": {
-    "start": "node server.mjs",
-    "prestart": "node -e \"require.resolve(\\\"tesseract.js\\\")\" || npm ci --ignore-scripts --no-audit --no-fund"
+    "start": "node server.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/chi_tra": "1.0.0",
