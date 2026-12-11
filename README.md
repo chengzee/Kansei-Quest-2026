@@ -6,7 +6,7 @@
 
 ## 本機預覽
 
-在專案根目錄執行 `python3 -m http.server 3000`，開啟 `http://localhost:3000/`。網站由單一 `index.html` 提供，不需安裝套件或編譯。
+在專案根目錄執行 `python3 -m http.server 3000`，開啟 `http://localhost:3000/`。網站由 `index.html` 和附錄的清單圖片提供，不需安裝套件或編譯。
 
 ## 正式部署
 
@@ -18,4 +18,4 @@
 
 ## 網站安全設定
 
-公開頁透過 HTTPS 提供閱讀。頁面設定 no-referrer，點往外部站點時不送出旅遊網站來源網址。Content-Security-Policy 只允許頁面現有的 CSS，停用腳本、內嵌資源和表單送出。更新內嵌 CSS 後，需以 UTF-8 計算 style 標籤內文的 SHA-256，並更新 CSP 中的 Base64 雜湊。Render 安全標頭可視需要在靜態站的 Headers 設定中維護。
+公開頁透過 HTTPS 提供閱讀。頁面設定 no-referrer，點往外部站點時不送出旅遊網站來源網址。Content-Security-Policy 只允許雜湊指定的 CSS 與同站圖片，停用腳本、其他外部資源和表單送出。更新內嵌 CSS 後，需以 UTF-8 計算 style 標籤內文的 SHA-256，並更新 CSP 中的 Base64 雜湊。Render 安全標頭可視需要在靜態站的 Headers 設定中維護。
