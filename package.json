@@ -5,7 +5,8 @@
     "node": ">=22 <25"
   },
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test intent.test.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/chi_tra": "1.0.0",

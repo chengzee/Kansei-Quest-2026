@@ -8,6 +8,7 @@ import { answerTrip, travelSite } from './trip-answers.mjs';
 import { answerSharedPost } from './shared-posts.mjs';
 import { createAiAnswer } from './ai-answer.mjs';
 import { createHandbookLoader } from './handbook.mjs';
+import { cleanInput, fixedCommand, isStrongTripAnswer, parsePlaceRequest } from './intent.mjs';
 
 const demoRoutes = {
   '/demo': ['text/html; charset=utf-8', readFileSync(new URL('./demo.html', import.meta.url))],
@@ -15,25 +16,19 @@ const demoRoutes = {
   '/demo/itinerary-places.mjs': ['text/javascript; charset=utf-8', readFileSync(new URL('./itinerary-places.mjs', import.meta.url))],
 };
 
-const recommendationCommand = /^#景點推薦(?=\s|$)\s*/u;
-const lookupCommand = /^#查景點(?=\s|$)\s*/u;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const maxImageBytes = 5 * 1024 * 1024;
 const travelSiteText = '關西冒險者手札｜四日行程、交通與景點\n' + travelSite;
-const travelSiteCommand = /^#?(?:手札|網站|旅遊網站|開啟旅遊網站|行程網站)[？?]?$/u;
 const helpText = [
   '我是 CZ旅遊小精靈，大家可以用下面的方式查行程和分享景點。',
   '🌐 開啟四日行程\n傳：#手札 或 #網站',
-  '🗓️ 問行程或交通\n用 LINE 的 @ 選我，再問「12/25 去哪？」、「勝尾寺怎麼去？」或「回程幾點到機場？」。',
+  '🗓️ 問行程或交通\n用 LINE 的 @ 選我，或在句首打 @小精靈，再問「12/25 去哪？」、「勝尾寺怎麼去？」或「回程幾點到機場？」。',
   '🔎 查景點或區域\n傳：#查景點 勝尾寺，或 #查景點 梅田\n也可以用 LINE 的 @ 選我，再問「勝尾寺幾點開？」或在同一則訊息貼上連結。查詢只回覆資訊，不加入清單。',
   '🔗 問 Threads 貼文\n在同一則訊息貼連結，用 LINE 的 @ 選我，再問「這是什麼？」。看不到的貼文或留言可以另外貼文字。',
   '🖼️ 問照片裡是哪裡\n長按原圖 → 回覆 → 用 LINE 的 @ 選我，再寫「這是哪裡？」有店名或城市線索也可以一起寫。',
   '📌 直接加入景點清單\n傳：#景點推薦 勝尾寺 https://katsuo-ji-temple.or.jp/\n推薦圖片時，回覆原圖並傳：#景點推薦\n團員的推薦會直接收錄，資料不全時標示待補。',
   '想再看一次，單獨傳 # 或傳 #使用方式',
 ].join('\n\n');
-const helpCommand = /^(?:#|#?(?:請問|想問|可以告訴我)?(?:使用方式|使用方法|怎麼使用|怎麼用|如何使用|功能(?:清單|有哪些)?|有哪些功能|有什麼功能|可以做什麼|指令(?:有哪些)?|有哪些指令|幫助|help|menu)(?:嗎|呢|啊|呀|是什麼)?)$/iu;
-const cleanInput = (value) => value.normalize('NFKC').replace(/\p{Cf}/gu, '').trim();
-const commandKey = (value) => cleanInput(value).replace(/[\s!?。！？，,：:、]+/gu, '');
 
 async function readLimited(stream, limit) {
   const chunks = [];
@@ -59,19 +54,6 @@ async function loadImage(id, token, request) {
     return null;
   }
   return { mime, base64: (await readLimited(response.body, maxImageBytes)).toString('base64') };
-}
-
-function parsePlaceRequest(msg) {
-  const mentions = (msg.mention?.mentionees ?? [])
-    .filter((mention) => mention.isSelf === true && Number.isSafeInteger(mention.index) && Number.isSafeInteger(mention.length))
-    .sort((a, b) => b.index - a.index);
-  const text = cleanInput(mentions.reduce(
-    (body, mention) => body.slice(0, mention.index) + body.slice(mention.index + mention.length),
-    msg.text
-  ));
-  if (recommendationCommand.test(text)) return { text: text.replace(recommendationCommand, ''), save: true };
-  if (lookupCommand.test(text)) return { text: text.replace(lookupCommand, ''), save: false };
-  return mentions.length ? { text, save: false } : null;
 }
 
 function placeReply({ place, candidates = [] }) {
@@ -136,12 +118,15 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
   let windowEnds = 0;
   let windowCount = 0;
   const counts = new Map();
+  const limitNotified = new Set();
+  const seenEvents = new Map();
   const allowGroupAction = (userId) => {
     const now = Date.now();
     if (now >= windowEnds) {
       windowEnds = now + 60000;
       windowCount = 0;
       counts.clear();
+      limitNotified.clear();
     }
     const count = counts.get(userId) ?? 0;
     if (windowCount >= 24 || (userId && count >= 6)) return false;
@@ -188,14 +173,30 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
           continue;
         }
         if (!boundGroup) continue;
+        const eventId = typeof event.webhookEventId === 'string' ? event.webhookEventId : '';
+        if (eventId && seenEvents.has(eventId)) continue;
+        if (eventId) {
+          seenEvents.set(eventId, Date.now());
+          if (seenEvents.size > 500) {
+            const cutoff = Date.now() - 10 * 60 * 1000;
+            for (const [id, at] of seenEvents) if (at < cutoff) seenEvents.delete(id);
+          }
+        }
         const placeRequest = parsePlaceRequest(msg);
         const input = cleanInput(msg.text);
-        const requestedCommand = commandKey(input.startsWith('#') ? input : placeRequest?.text ?? '');
         const bareMention = placeRequest && !placeRequest.save && !placeRequest.text && !msg.quotedMessageId;
-        const commandReply = bareMention || helpCommand.test(requestedCommand) ? helpText
-          : travelSiteCommand.test(requestedCommand) ? travelSiteText : null;
+        const fixed = fixedCommand(input, placeRequest?.text);
+        const commandReply = bareMention || fixed === 'help' ? helpText
+          : fixed === 'site' ? travelSiteText : null;
         if (commandReply === null && !placeRequest) continue;
-        if (!allowGroupAction(event.source.userId)) continue;
+        if (!allowGroupAction(event.source.userId)) {
+          const userId = event.source.userId ?? '';
+          if (!limitNotified.has(userId)) {
+            limitNotified.add(userId);
+            await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, '問太快了，稍等一下再問我 🙏', request);
+          }
+          continue;
+        }
         if (commandReply !== null) {
           await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, commandReply, request);
           continue;
@@ -217,6 +218,10 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         const sharedPost = !save && !msg.quotedMessageId ? await answerSharedPost(text, request) : null;
         const tripAnswer = !save && !sharedPost && !msg.quotedMessageId ? answerTrip(text) : null;
         const fallback = sharedPost ?? tripAnswer;
+        if (!sharedPost && isStrongTripAnswer(tripAnswer)) {
+          await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, infoCard(tripAnswer), request);
+          continue;
+        }
         if (fallback && !askAi) {
           await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, typeof fallback === 'string' ? fallback : infoCard(fallback), request);
           continue;
