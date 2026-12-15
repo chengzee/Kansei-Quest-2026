@@ -37,6 +37,7 @@ Google 試算表與 Drive 資料夾維持私人權限。指定群組中的明確
 在 Render 的 LINE 收件服務設定 AI_ENABLED=true 和 AI_PROVIDER，再設定對應的金鑰。
 
 - AI_PROVIDER=openrouter 使用 OPENROUTER_API_KEY。預設 google/gemma-4-26b-a4b-it:free，也可選 google/gemma-4-31b-it:free。只允許這兩個免費模型、零單價及拒絕資料蒐集的端點。無符合端點或遇到額度限制時，直接回退手札查詢。
+- AI_PROVIDER=gemini 使用 GEMINI_API_KEY（Google AI Studio 免費層），預設 gemini-3.5-flash-lite，可用 GEMINI_MODEL 修改。免費層資料可能被 Google 用於改善產品，只送問題與公開手札資料。AI_DAILY_LIMIT 為本地每日上限（預設 300）。
 - AI_PROVIDER=openai 使用 OPENAI_API_KEY，預設 gpt-4.1-mini，可用 OPENAI_MODEL 修改。此選項依用量計費。OPENAI_WEB_SEARCH=true 可額外允許每次最多一次搜尋。
 
 每次最多輸出 320 tokens，回覆預設約 200 個中文字，先給結論，最多三個補充點。程式只送當次查詢文字、團員明確引用的圖片，以及回答用的公開手札或 Threads 貼文預覽。群組 ID、LINE 憑證、投稿試算表和聊天紀錄不送給模型。#手札、#使用方式及 #景點推薦仍走原有程式。

@@ -120,3 +120,28 @@ test('webhook: ordinary chat and other groups stay silent', async () => {
     assert.equal(replies.length, 0);
   } finally { server.close(); }
 });
+
+import { createAiAnswer } from './ai-answer.mjs';
+
+test('gemini provider uses flash-lite chat completions', async () => {
+  let seen;
+  const request = async (url, options) => {
+    seen = { url, body: JSON.parse(options.body), auth: options.headers.Authorization };
+    return { ok: true, status: 200, json: async () => ({ model: 'gemini-3.5-flash-lite', choices: [{ message: { content: '可以，建議先去清水寺。' } }] }) };
+  };
+  const ask = createAiAnswer({ AI_ENABLED: 'true', AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' }, request);
+  const outcome = await ask({ eventKey: 'ai:1', question: '京都下雨怎麼辦？', handbook: { named: [], related: [] } });
+  assert.match(seen.url, /generativelanguage\.googleapis\.com/);
+  assert.equal(seen.body.model, 'gemini-3.5-flash-lite');
+  assert.equal(seen.auth, 'Bearer test-key');
+  assert.match(outcome.answer.lines.join(''), /清水寺/);
+});
+
+test('daily quota guardrail limits and dedupes', async () => {
+  const request = async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '好' } }] }) });
+  const ask = createAiAnswer({ AI_ENABLED: 'true', AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'k', AI_DAILY_LIMIT: '1' }, request);
+  const args = { question: 'q', handbook: { named: [], related: [] } };
+  assert.ok((await ask({ ...args, eventKey: 'ai:a' })).answer);
+  assert.equal((await ask({ ...args, eventKey: 'ai:a' })).skip, true);
+  assert.match((await ask({ ...args, eventKey: 'ai:b' })).notice, /上限/);
+});

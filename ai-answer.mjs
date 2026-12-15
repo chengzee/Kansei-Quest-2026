@@ -2,9 +2,11 @@ import { travelSite, tripDays } from './trip-answers.mjs';
 
 const openAiEndpoint = 'https://api.openai.com/v1/responses';
 const openRouterEndpoint = 'https://openrouter.ai/api/v1/chat/completions';
+const geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+const defaultGeminiModel = 'gemini-3.5-flash-lite';
 const defaultOpenAiModel = 'gpt-4.1-mini';
 const freeVisionModels = new Set(['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free']);
-const maxOutput = 320;
+const maxOutput = 640;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const instructions = [
   '你是五人關西旅行群組的小精靈。用繁體中文先直接回答團員真正問的問題，再給至多三個有用的依據或下一步。',
@@ -52,38 +54,40 @@ function formatAiAnswer(data, defaultSources) {
   };
 }
 
-async function reserveQuota(config, eventKey, request) {
-  if (!eventKey || !config.INBOX_URL || !config.INBOX_SECRET) return 'unavailable';
-  try {
-    const response = await request(config.INBOX_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'reserve-ai', secret: config.INBOX_SECRET, id: eventKey }),
-      signal: AbortSignal.timeout(5000),
-    });
-    const result = response.ok ? await response.json() : null;
-    if (result?.ok === true && result.allowed === true) return 'allowed';
-    if (result?.ok === true && result.allowed === false && ['limit', 'duplicate'].includes(result.reason)) return result.reason;
-  } catch {
-    console.warn('AI usage quota could not be checked');
-  }
-  return 'unavailable';
+// In-memory daily guardrail (resets on restart/sleep). The provider's own
+// free-tier limit is the real cap; this only stops runaway loops.
+const taipeiDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', dateStyle: 'short' });
+function createQuota(limit) {
+  let day = '';
+  let count = 0;
+  const seen = new Set();
+  return (eventKey) => {
+    const today = taipeiDay.format(new Date());
+    if (today !== day) { day = today; count = 0; seen.clear(); }
+    if (eventKey && seen.has(eventKey)) return 'duplicate';
+    if (count >= limit) return 'limit';
+    count++;
+    if (eventKey) seen.add(eventKey);
+    return 'allowed';
+  };
 }
 
 export function createAiAnswer(config, request = fetch) {
   const provider = config.AI_PROVIDER || 'openai';
-  if (!['openai', 'openrouter'].includes(provider)) return null;
+  if (!['openai', 'openrouter', 'gemini'].includes(provider)) return null;
   const free = provider === 'openrouter';
-  const key = (free ? config.OPENROUTER_API_KEY : config.OPENAI_API_KEY)?.trim();
-  const model = free ? config.OPENROUTER_MODEL?.trim() || [...freeVisionModels][0]
+  const gemini = provider === 'gemini';
+  const key = gemini ? config.GEMINI_API_KEY : free ? config.OPENROUTER_API_KEY : config.OPENAI_API_KEY;
+  const model = gemini ? config.GEMINI_MODEL?.trim() || defaultGeminiModel
+    : free ? config.OPENROUTER_MODEL?.trim() || [...freeVisionModels][0]
     : config.OPENAI_MODEL?.trim() || defaultOpenAiModel;
   if ((config.AI_ENABLED ?? config.OPENAI_ENABLED) !== 'true' || !key || (free && !freeVisionModels.has(model))) return null;
-  const searchEnabled = !free && config.OPENAI_WEB_SEARCH === 'true';
+  const searchEnabled = provider === 'openai' && config.OPENAI_WEB_SEARCH === 'true';
+  const reserveQuota = createQuota(Number(config.AI_DAILY_LIMIT) || 300);
   return async ({ eventKey, question, image, sharedPost, trip, place, officialHours, handbook }) => {
-    const quota = await reserveQuota(config, eventKey, request);
+    const quota = reserveQuota(eventKey);
     if (quota === 'limit') return { notice: 'AI 問答已達使用上限。仍可傳 #手札 查行程，或使用 #景點推薦。' };
     if (quota === 'duplicate') return { skip: true };
-    if (quota !== 'allowed') return { notice: '目前無法確認 AI 使用額度，請稍後再試。旅遊手札仍可用 #手札 開啟。' };
     const sources = [];
     const evidence = [
       '四日手札概要（12/24–12/27，尚未確認的安排以手札為準）：',
@@ -115,10 +119,14 @@ export function createAiAnswer(config, request = fetch) {
       ? 'data:' + image.mime + ';base64,' + image.base64 : null;
 
     let body;
-    if (free) {
+    if (free || gemini) {
       const content = [{ type: 'text', text: questionText + '\n\n' + evidenceText }];
       if (imageUrl) content.push({ type: 'image_url', image_url: { url: imageUrl } });
-      body = {
+      body = gemini ? {
+        model,
+        messages: [{ role: 'system', content: instructions }, { role: 'user', content }],
+        max_tokens: maxOutput,
+      } : {
         models: [model, ...[...freeVisionModels].filter((fallback) => fallback !== model)],
         messages: [{ role: 'system', content: instructions }, { role: 'user', content }],
         max_tokens: maxOutput,
@@ -135,7 +143,7 @@ export function createAiAnswer(config, request = fetch) {
     }
 
     try {
-      const response = await request(free ? openRouterEndpoint : openAiEndpoint, {
+      const response = await request(gemini ? geminiEndpoint : free ? openRouterEndpoint : openAiEndpoint, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -150,7 +158,7 @@ export function createAiAnswer(config, request = fetch) {
       }
       const result = await response.json();
       const answer = formatAiAnswer(result, sources);
-      if (answer && free) console.info('AI question answered', freeVisionModels.has(result.model) ? result.model : 'OpenRouter');
+      if (answer) console.info('AI question answered', provider, result.model ?? model);
       return answer ? { answer } : { unavailable: true };
     } catch {
       console.warn('AI question request was not completed');
