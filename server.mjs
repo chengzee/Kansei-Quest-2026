@@ -172,7 +172,10 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
           await replyToLine(LINE_ACCESS_TOKEN, event.replyToken, helpText, request);
           continue;
         }
-        if (!boundGroup) continue;
+        if (!boundGroup) {
+          if (event.type === 'message') console.info('webhook message bound false intent ignore');
+          continue;
+        }
         const eventId = typeof event.webhookEventId === 'string' ? event.webhookEventId : '';
         if (eventId && seenEvents.has(eventId)) continue;
         if (eventId) {
@@ -188,6 +191,8 @@ export function createInbox(config, request = fetch, recognize = readImageText) 
         const fixed = fixedCommand(input, placeRequest?.text);
         const commandReply = bareMention || fixed === 'help' ? helpText
           : fixed === 'site' ? travelSiteText : null;
+        console.info('webhook', event.type, 'bound', boundGroup,
+          'intent', commandReply !== null ? 'fixed' : placeRequest ? (placeRequest.save ? 'submit' : 'query') : 'ignore');
         if (commandReply === null && !placeRequest) continue;
         if (!allowGroupAction(event.source.userId)) {
           const userId = event.source.userId ?? '';
